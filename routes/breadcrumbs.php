@@ -9,6 +9,12 @@ Breadcrumbs::for('admin.dashboard', function (BreadcrumbTrail $trail) {
     $trail->push('Admin', route('admin.dashboard'));
 });
 
+//app details
+Breadcrumbs::for('admin.app-details.edit', function (BreadcrumbTrail $trail) {
+    $trail->parent('admin.dashboard');
+    $trail->push('POS App Details', route('admin.app-details.edit'));
+});
+
 //clients
 Breadcrumbs::for('admin.clients.index', function (BreadcrumbTrail $trail) {
     $trail->parent('admin.dashboard');
@@ -501,6 +507,16 @@ Breadcrumbs::for('branch.productPhysicalCount.index', function (BreadcrumbTrail 
 Breadcrumbs::for('branch.productPhysicalCount.create', function (BreadcrumbTrail $trail, $company, $branch) {
     $trail->parent('branch.productPhysicalCount.index', $company, $branch);
     $trail->push('Create');
+});
+
+Breadcrumbs::for('branch.productPhysicalCount.edit', function (BreadcrumbTrail $trail, $company, $branch, $count) {
+    $trail->parent('branch.productPhysicalCount.index', $company, $branch);
+    $trail->push($count->pcount_number, route('branch.product-physical-counts.show', [
+        'companySlug' => $company->slug,
+        'branchSlug' => $branch->slug,
+        'product_physical_count' => $count->id,
+    ]));
+    $trail->push('Edit');
 });
 
 Breadcrumbs::for('branch.productDisposals.index', function (BreadcrumbTrail $trail, $company, $branch) {

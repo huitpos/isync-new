@@ -44,6 +44,8 @@ use App\Http\Controllers\Admin\MachineController as AdminMachineController;
 use App\Http\Controllers\Admin\PageController as AdminPageController;
 use App\Http\Controllers\Admin\ClientController as AdminClientController;
 use App\Http\Controllers\Admin\DeviceController as AdminDeviceController;
+use App\Http\Controllers\Admin\PosSqliteImportController as AdminPosSqliteImportController;
+use App\Http\Controllers\Admin\AppDetailController as AdminAppDetailController;
 
 use App\Http\Controllers\Branch\PageController as BranchPageController;
 use App\Http\Controllers\Branch\UserController as BranchUserController;
@@ -138,6 +140,13 @@ Route::middleware('auth')->group(function () {
             Route::resource('clusters', AdminClusterController::class, ['as' => 'admin']);
             Route::resource('branches', AdminBranchController::class, ['as' => 'admin']);
 
+            Route::get('app-details', [AdminAppDetailController::class, 'edit'])->name('admin.app-details.edit');
+            Route::put('app-details', [AdminAppDetailController::class, 'update'])->name('admin.app-details.update');
+
+            Route::get('x7k2-pos-sqlite-import', [AdminPosSqliteImportController::class, 'index'])->name('admin.pos-sqlite-import.index');
+            Route::post('x7k2-pos-sqlite-import/verify-table', [AdminPosSqliteImportController::class, 'verifyTable'])->name('admin.pos-sqlite-import.verify-table');
+            Route::post('x7k2-pos-sqlite-import/import-table', [AdminPosSqliteImportController::class, 'importTable'])->name('admin.pos-sqlite-import.import-table');
+
             Route::prefix('branches/{branchId}')->group(function () {
                 Route::resource('machines', AdminMachineController::class, ['as' => 'admin']);
                 Route::resource('devices', AdminDeviceController::class, ['as' => 'admin']);
@@ -199,6 +208,8 @@ Route::middleware('auth')->group(function () {
 
             Route::match(['get', 'post'], 'sales-transaction-report', [CompanyReportController::class, 'salesTransactionReport'])->name('company.reports.sales-transaction-report');
             Route::match(['get', 'post'], 'sales-invoices-report', [CompanyReportController::class, 'salesInvoicesReport'])->name('company.reports.sales-invoices-report');
+            Route::match(['get', 'post'], 'payment-summary-report', [CompanyReportController::class, 'paymentSummaryReport'])->name('company.reports.payment-summary-report');
+            Route::get('payment-summary-report/details', [CompanyReportController::class, 'paymentSummaryDetails'])->name('company.reports.payment-summary-details');
             Route::match(['get', 'post'], 'void-transactions-report', [CompanyReportController::class, 'voidTransactionsReport'])->name('company.reports.void-transactions-report');
             Route::match(['get', 'post'], 'vat-sales-report', [CompanyReportController::class, 'vatSalesReport'])->name('company.reports.vat-sales-report');
             Route::match(['get', 'post'], 'x-reading-report', [CompanyReportController::class, 'xReadingReport'])->name('company.reports.x-reading-report');
@@ -222,6 +233,9 @@ Route::middleware('auth')->group(function () {
             Route::match(['get', 'post'], 'monthly-sales-summary-report', [CompanyReportController::class, 'monthlySalesSummaryReport'])->name('company.reports.monthly-sales-summary-report');
             Route::match(['get', 'post'], 'hourly-transaction-report', [CompanyReportController::class, 'hourlyTransactionReport'])->name('company.reports.hourly-transaction-report');
             Route::match(['get', 'post'], 'safekeeping-report', [CompanyReportController::class, 'safekeepingReport'])->name('company.reports.safekeeping-report');
+
+            Route::get('account-receivables', [CompanyReportController::class, 'accountReceivables'])->name('company.reports.account-receivables');
+            Route::get('account-receivables/{customerId}', [CompanyReportController::class, 'accountReceivableDetails'])->name('company.reports.account-receivable-details');
         });
 
         //branch
@@ -273,7 +287,6 @@ Route::middleware('auth')->group(function () {
 
                 Route::get('account-receivables', [BranchReportController::class, 'accountReceivables'])->name('branch.reports.account-receivables');
                 Route::get('account-receivables/{customerId}', [BranchReportController::class, 'accountReceivableDetails'])->name('branch.reports.account-receivable-details');
-                
             });
         });
     });
