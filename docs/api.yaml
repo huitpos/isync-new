@@ -1,0 +1,3641 @@
+openapi: 3.0.0
+
+components:
+  securitySchemes:
+    bearerAuth:            # arbitrary name for the security scheme
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+security:
+  - bearerAuth: []
+
+info:
+  title: iSync API
+
+paths:
+  /api/login:
+    post:
+      tags:
+        - Auth
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                email:
+                  type: string
+                password:
+                  type: string
+              required:
+                - email
+                - password
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+
+  /api/activate-machine:
+    post:
+      tags:
+        - POS Machine
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                product_key:
+                  type: string
+                serial:
+                  type: string
+                model:
+                  type: string
+                android_id:
+                  type: string
+                manufacturer:
+                  type: string
+                board:
+                  type: string
+              required:
+                - product_key
+                - serial
+                - model
+                - android_id
+                - manufacturer
+                - board
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+
+  /api/companies/{companyId}:
+    get:
+      tags:
+        - Sync From Server
+      parameters:
+        - in: path
+          name: companyId
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the company to get
+        - in: query
+          name: device_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the device
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+
+  /api/branches/{branchId}:
+    get:
+      tags:
+        - Sync From Server
+      parameters:
+        - in: path
+          name: branchId
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the branch to get
+        - in: query
+          name: device_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the device
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+
+  /api/test-connection:
+    get:
+      tags:
+        - Sync From Server
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+
+  /api/cash-denominations:
+    get:
+      tags:
+        - Sync From Server
+      parameters:
+        - in: query
+          name: device_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the device
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+
+  /api/departments/{branchId}:
+    get:
+      tags:
+        - Sync From Server
+      parameters:
+        - in: path
+          name: branchId
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the branch to get
+        - in: query
+          name: device_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the device
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+
+  /api/categories/{branchId}:
+    get:
+      tags:
+        - Sync From Server
+      parameters:
+        - in: path
+          name: branchId
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the branch to get
+        - in: query
+          name: device_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the device
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+
+  /api/sub-categories/{branchId}:
+    get:
+      tags:
+        - Sync From Server
+      parameters:
+        - in: path
+          name: branchId
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the branch to get
+        - in: query
+          name: device_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the device
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+
+  /api/branch-users/{branchId}:
+    get:
+      tags:
+        - Sync From Server
+      parameters:
+        - in: path
+          name: branchId
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the branch to get
+        - in: query
+          name: device_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the device
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+
+  /api/payment-types/{branchId}:
+    get:
+      tags:
+        - Sync From Server
+      parameters:
+        - in: path
+          name: branchId
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the branch to get
+        - in: query
+          name: device_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the device
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+
+  /api/discount-types/{branchId}:
+    get:
+      tags:
+        - Sync From Server
+      parameters:
+        - in: path
+          name: branchId
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the branch to get
+        - in: query
+          name: device_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the device
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+
+  /api/charge-accounts/{branchId}:
+    get:
+      tags:
+        - Sync From Server
+      parameters:
+        - in: path
+          name: branchId
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the branch to get
+        - in: query
+          name: device_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the device
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+  
+  /api/price-change-reasons/{branchId}:
+    get:
+      tags:
+        - Sync From Server
+      parameters:
+        - in: path
+          name: branchId
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the branch to get
+        - in: query
+          name: device_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the device
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+  
+  /api/branch-products/{branchId}:
+    get:
+      tags:
+        - Sync From Server
+      parameters:
+        - in: path
+          name: branchId
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the branch to get
+        - in: query
+          name: device_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the device
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+
+  /api/branch-take-order-transactions:
+    get:
+      tags:
+        - Sync From Server
+      parameters:
+        - in: query
+          name: branch_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the branch to get
+        - in: query
+          name: device_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the device
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+    post:
+      tags:
+        - Sync To Server
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                device_id:
+                  type: integer
+                transaction_id:
+                  type: integer
+                pos_machine_id:
+                  type: integer
+                control_number:
+                  type: string
+                receipt_number:
+                  type: string
+                gross_sales:
+                  type: number
+                net_sales:
+                  type: number
+                vatable_sales:
+                  type: number
+                vat_exempt_sales:
+                  type: number
+                vat_amount:
+                  type: number
+                discount_amount:
+                  type: number
+                tender_amount:
+                  type: number
+                change:
+                  type: number
+                service_charge:
+                  type: number
+                type:
+                  type: string
+                cashier_id:
+                  type: integer
+                cashier_name:
+                  type: string
+                take_order_id:
+                  type: integer
+                  default: null
+                take_order_name:
+                  type: string
+                total_unit_cost:
+                  type: number
+                total_void_amount:
+                  type: number
+                shift_number:
+                  type: integer
+                is_void:
+                  type: boolean
+                void_by_id:
+                  type: integer
+                  default: null
+                void_by:
+                  type: string
+                void_at:
+                  type: string
+                  default: null
+                is_back_out:
+                  type: boolean
+                is_back_out_id:
+                  type: integer
+                  default: null
+                back_out_by:
+                  type: string
+                charge_account_id:
+                  type: integer
+                  default: null
+                charge_account_name:
+                  type: string
+                is_account_receivable:
+                  type: boolean
+                is_sent_to_server:
+                  type: boolean
+                is_complete:
+                  type: boolean
+                completed_at:
+                  type: string
+                  default: null
+                is_cut_off:
+                  type: boolean
+                  default: false
+                cut_off_id:
+                  type: integer
+                cut_off_at:
+                  type: string
+                  default: null
+                branch_id:
+                  type: integer
+                guest_name:
+                  type: string
+                is_resume_printed:
+                  type: boolean
+                treg:
+                  type: string
+                backout_at:
+                  type: string
+                  default: null
+                total_quantity:
+                  type: number
+                total_void_qty:
+                  type: number
+                vat_expense:
+                  type: number
+                is_return:
+                  type: boolean
+                total_cash_amount:
+                  type: number
+                total_return_amount:
+                  type: number
+                void_counter:
+                  type: number
+                void_remarks:
+                  type: string
+                account_receivable_redeem_at:
+                  type: string
+                  default: null
+                is_account_receivable_redeem:
+                  type: boolean
+                  default: false
+                total_zero_rated_amount:
+                  type: number
+                remarks:
+                  type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+
+  /api/branch-transactions:
+    get:
+      tags:
+        - Sync From Server
+      parameters:
+        - in: query
+          name: branch_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the branch to get
+        - in: query
+          name: pos_machine_id
+          schema:
+            type: integer
+          required: true
+          description: ID of the machine to get
+        - in: query
+          name: device_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the device
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+    post:
+      tags:
+        - Sync To Server
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                device_id:
+                  type: integer
+                transaction_id:
+                  type: integer
+                pos_machine_id:
+                  type: integer
+                control_number:
+                  type: string
+                receipt_number:
+                  type: string
+                gross_sales:
+                  type: number
+                net_sales:
+                  type: number
+                vatable_sales:
+                  type: number
+                vat_exempt_sales:
+                  type: number
+                vat_amount:
+                  type: number
+                discount_amount:
+                  type: number
+                tender_amount:
+                  type: number
+                change:
+                  type: number
+                service_charge:
+                  type: number
+                type:
+                  type: string
+                cashier_id:
+                  type: integer
+                cashier_name:
+                  type: string
+                take_order_id:
+                  type: integer
+                  default: null
+                take_order_name:
+                  type: string
+                total_unit_cost:
+                  type: number
+                total_void_amount:
+                  type: number
+                shift_number:
+                  type: integer
+                is_void:
+                  type: boolean
+                void_by_id:
+                  type: integer
+                  default: null
+                void_by:
+                  type: string
+                void_at:
+                  type: string
+                  default: null
+                is_back_out:
+                  type: boolean
+                is_back_out_id:
+                  type: integer
+                  default: null
+                back_out_by:
+                  type: string
+                charge_account_id:
+                  type: integer
+                  default: null
+                charge_account_name:
+                  type: string
+                is_account_receivable:
+                  type: boolean
+                is_sent_to_server:
+                  type: boolean
+                is_complete:
+                  type: boolean
+                completed_at:
+                  type: string
+                  default: null
+                is_cut_off:
+                  type: boolean
+                  default: false
+                cut_off_id:
+                  type: integer
+                cut_off_at:
+                  type: string
+                  default: null
+                branch_id:
+                  type: integer
+                guest_name:
+                  type: string
+                is_resume_printed:
+                  type: boolean
+                treg:
+                  type: string
+                backout_at:
+                  type: string
+                  default: null
+                total_quantity:
+                  type: number
+                total_void_qty:
+                  type: number
+                vat_expense:
+                  type: number
+                is_return:
+                  type: boolean
+                total_cash_amount:
+                  type: number
+                total_return_amount:
+                  type: number
+                total_void_counter:
+                  type: number
+                void_remarks:
+                  type: string
+                total_zero_rated_amount:
+                  type: number
+                company_id:
+                  type: integer
+                  default: null
+                is_account_receivable_redeem:
+                  type: boolean
+                  default: false
+                account_receivable_redeem_at:
+                  type: string
+                  default: null
+                remarks:
+                  type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+
+  /api/branch-orders:
+    get:
+      tags:
+        - Sync From Server
+      parameters:
+        - in: query
+          name: branch_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the branch to get
+        - in: query
+          name: pos_machine_id
+          schema:
+            type: integer
+          required: true
+          description: ID of the machine to get
+        - in: query
+          name: device_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the device
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+    post:
+      tags:
+        - Sync To Server
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                device_id:
+                  type: integer
+                order_id:
+                  type: integer
+                pos_machine_id:
+                  type: integer
+                transaction_id:
+                  type: integer
+                product_id:
+                  type: integer
+                code:
+                  type: string
+                name:
+                  type: string
+                description:
+                  type: string
+                abbreviation:
+                  type: string
+                cost:
+                  type: number
+                qty:
+                  type: number
+                amount:
+                  type: number
+                original_amount:
+                  type: number
+                gross:
+                  type: number
+                total:
+                  type: number
+                total_cost:
+                  type: number
+                is_vatable:
+                  type: boolean
+                vat_amount:
+                  type: number
+                vatable_sales:
+                  type: number
+                vat_exempt_sales:
+                  type: number
+                discount_amount:
+                  type: number
+                department_id:
+                  type: integer
+                department_name:
+                  type: string
+                category_id:
+                  type: integer
+                category_name:
+                  type: string
+                subcategory_id:
+                  type: integer
+                subcategory_name:
+                  type: string
+                unit_id:
+                  type: integer
+                unit_name:
+                  type: string
+                is_void:
+                  type: boolean
+                void_by:
+                  type: string
+                void_at:
+                  type: string
+                  default: null
+                is_back_out:
+                  type: boolean
+                is_back_out_id:
+                  type: integer
+                  default: null
+                back_out_by:
+                  type: string
+                min_amount_sold:
+                  type: number
+                is_paid:
+                  type: boolean
+                is_sent_to_server:
+                  type: boolean
+                is_completed:
+                  type: boolean
+                completed_at:
+                  type: string
+                  default: null
+                shift_number:
+                  type: integer
+                branch_id:
+                  type: integer
+                is_cut_off:
+                  type: boolean
+                cut_off_id:
+                  type: integer
+                cut_off_at:
+                  type: string
+                  default: null
+                discount_details_id:
+                  type: integer
+                treg:
+                  type: string
+                is_discount_exempt:
+                  type: boolean
+                is_open_price:
+                  type: boolean
+                remarks:
+                  type: string
+                vat_expense:
+                  type: number
+                with_serial:
+                  type: boolean
+                is_return:
+                  type: boolean
+                serial_number:
+                  type: string
+                is_zero_rated:
+                  type: boolean
+                zero_rated_amount:
+                  type: number
+                price_change_reason_id:
+                  type: integer
+                  default: null
+                company_id:
+                  type: integer
+                  default: null
+                is_free:
+                  type: boolean
+                  default: false
+                part_number:
+                  type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+
+  /api/branch-take-order-orders:
+    get:
+      tags:
+        - Sync From Server
+      parameters:
+        - in: query
+          name: branch_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the branch to get
+        - in: query
+          name: transaction_id
+          schema:
+            type: integer
+          description: Numeric ID of the transaction to get
+        - in: query
+          name: device_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the device
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+    post:
+      tags:
+        - Sync To Server
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                device_id:
+                  type: integer
+                order_id:
+                  type: integer
+                pos_machine_id:
+                  type: integer
+                transaction_id:
+                  type: integer
+                product_id:
+                  type: integer
+                code:
+                  type: string
+                name:
+                  type: string
+                description:
+                  type: string
+                abbreviation:
+                  type: string
+                cost:
+                  type: number
+                qty:
+                  type: number
+                amount:
+                  type: number
+                original_amount:
+                  type: number
+                gross:
+                  type: number
+                total:
+                  type: number
+                total_cost:
+                  type: number
+                is_vatable:
+                  type: boolean
+                vat_amount:
+                  type: number
+                vatable_sales:
+                  type: number
+                vat_exempt_sales:
+                  type: number
+                discount_amount:
+                  type: number
+                department_id:
+                  type: integer
+                department_name:
+                  type: string
+                category_id:
+                  type: integer
+                category_name:
+                  type: string
+                subcategory_id:
+                  type: integer
+                subcategory_name:
+                  type: string
+                unit_id:
+                  type: integer
+                unit_name:
+                  type: string
+                is_void:
+                  type: boolean
+                void_by:
+                  type: string
+                void_at:
+                  type: string
+                  default: null
+                is_back_out:
+                  type: boolean
+                is_back_out_id:
+                  type: integer
+                  default: null
+                back_out_by:
+                  type: string
+                min_amount_sold:
+                  type: number
+                is_paid:
+                  type: boolean
+                is_sent_to_server:
+                  type: boolean
+                is_completed:
+                  type: boolean
+                completed_at:
+                  type: string
+                  default: null
+                shift_number:
+                  type: integer
+                branch_id:
+                  type: integer
+                is_cut_off:
+                  type: boolean
+                cut_off_id:
+                  type: integer
+                cut_off_at:
+                  type: string
+                  default: null
+                discount_details_id:
+                  type: integer
+                treg:
+                  type: string
+                is_discount_exempt:
+                  type: boolean
+                is_open_price:
+                  type: boolean
+                remarks:
+                  type: string
+                vat_expense:
+                  type: number
+                with_serial:
+                  type: boolean
+                is_return:
+                  type: boolean
+                serial_number:
+                  type: string
+                price_change_reason_id:
+                  type: integer
+                  default: null
+                zero_rated_amount:
+                  type: number
+                is_free:
+                  type: boolean
+                  default: false
+                part_number:
+                  type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+
+  /api/branch-payments:
+    get:
+      tags:
+        - Sync From Server
+      parameters:
+        - in: query
+          name: branch_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the branch to get
+        - in: query
+          name: pos_machine_id
+          schema:
+            type: integer
+          required: true
+          description: ID of the machine to get
+        - in: query
+          name: device_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the device
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+    post:
+      tags:
+        - Sync To Server
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                device_id:
+                  type: integer
+                payment_id:
+                  type: integer
+                pos_machine_id:
+                  type: integer
+                branch_id:
+                  type: integer
+                transaction_id:
+                  type: integer
+                payment_type_id:
+                  type: integer
+                payment_type_name:
+                  type: string
+                  default: null
+                amount:
+                  type: number
+                is_advance_payment:
+                  type: boolean
+                shift_number:
+                  type: integer
+                is_sent_to_server:
+                  type: boolean
+                is_cut_off:
+                  type: boolean
+                cut_off_id:
+                  type: integer
+                  default: null
+                cut_off_at:
+                  type: string
+                  default: null
+                treg:
+                  type: string
+                is_void:
+                  type: boolean
+                void_at:
+                  type: string
+                  default: null
+                void_by:
+                  type: string
+                  default: null
+                void_by_id:
+                  type: integer
+                  default: null
+                company_id:
+                  type: integer
+                  default: null
+                is_account_receivable:
+                  type: boolean
+                  default: false
+                is_completed:
+                  type: boolean
+                  default: false
+                completed_at:
+                  type: string
+                  default: null
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+
+  /api/safekeeping:
+    get:
+      tags:
+        - Sync From Server
+      parameters:
+        - in: query
+          name: branch_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the branch to get
+        - in: query
+          name: pos_machine_id
+          schema:
+            type: integer
+          required: true
+          description: ID of the machine to get
+        - in: query
+          name: device_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the device
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+    post:
+      tags:
+        - Sync To Server
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                device_id:
+                  type: integer
+                safekeeping_id:
+                  type: integer
+                pos_machine_id:
+                  type: integer
+                branch_id:
+                  type: integer
+                amount:
+                  type: number
+                cashier_id:
+                  type: integer
+                cashier_name:
+                  type: string
+                  default: null
+                authorize_id:
+                  type: integer
+                authorize_name:
+                  type: string
+                  default: null
+                is_cut_off:
+                  type: boolean
+                  default: false
+                cut_off_id:
+                  type: integer
+                  default: null
+                is_sent_to_server:
+                  type: boolean
+                  default: false
+                shift_number:
+                  type: integer
+                treg:
+                  type: string
+                end_of_day_id:
+                  type: integer
+                is_auto:
+                  type: boolean
+                  default: false
+                short_over:
+                  type: number
+                company_id:
+                  type: integer
+                  default: null
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+
+  /api/safekeeping-denominations:
+    get:
+      tags:
+        - Sync From Server
+      parameters:
+        - in: query
+          name: branch_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the branch to get
+        - in: query
+          name: pos_machine_id
+          schema:
+            type: integer
+          required: true
+          description: ID of the machine to get
+        - in: query
+          name: device_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the device
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+    post:
+      tags:
+        - Sync To Server
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                device_id:
+                  type: integer
+                branch_id:
+                  type: integer
+                pos_machine_id:
+                  type: integer
+                safekeeping_denomination_id:
+                  type: integer
+                safekeeping_id:
+                  type: integer
+                cash_denomination_id:
+                  type: integer
+                name:
+                  type: string
+                  default: null
+                amount:
+                  type: number
+                qty:
+                  type: number
+                total:
+                  type: number
+                shift_number:
+                  type: integer
+                cut_off_id:
+                  type: integer
+                treg:
+                  type: string
+                end_of_day_id:
+                  type: integer
+                is_cut_off:
+                  type: boolean
+                  default: false
+                is_sent_to_server:
+                  type: boolean
+                  default: false
+                company_id:
+                  type: integer
+                  default: null
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+
+  /api/end-of-days:
+    get:
+      tags:
+        - Sync From Server
+      parameters:
+        - in: query
+          name: branch_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the branch to get
+        - in: query
+          name: pos_machine_id
+          schema:
+            type: integer
+          required: true
+          description: ID of the machine to get
+        - in: query
+          name: device_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the device
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+    post:
+      tags:
+        - Sync To Server
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                device_id:
+                  type: integer
+                end_of_day_id:
+                  type: integer
+                pos_machine_id:
+                  type: integer
+                branch_id:
+                  type: integer
+                beginning_or:
+                  type: string
+                  default: null
+                ending_or:
+                  type: string
+                  default: null
+                beginning_amount:
+                  type: number
+                ending_amount:
+                  type: number
+                total_transactions:
+                  type: integer
+                gross_sales:
+                  type: number
+                net_sales:
+                  type: number
+                vatable_sales:
+                  type: number
+                vat_exempt_sales:
+                  type: number
+                vat_amount:
+                  type: number
+                vat_expense:
+                  type: number
+                void_amount:
+                  type: number
+                total_change:
+                  type: number
+                total_payout:
+                  type: number
+                total_service_charge:
+                  type: number
+                total_discount_amount:
+                  type: number
+                total_cost:
+                  type: number
+                total_sk:
+                  type: number
+                cashier_id:
+                  type: integer
+                cashier_name:
+                  type: string
+                  default: null
+                admin_id:
+                  type: integer
+                admin_name:
+                  type: string
+                  default: null
+                shift_number:
+                  type: string
+                is_sent_to_server:
+                  type: boolean
+                  default: false
+                treg:
+                  type: string
+                  default: null
+                reading_number:
+                  type: number
+                void_qty:
+                  type: number
+                total_short_over:
+                  type: number
+                beg_reading_number:
+                  type: number
+                end_reading_number:
+                  type: number
+                total_zero_rated_amount:
+                  type: number
+                print_string:
+                  type: string
+                company_id:
+                  type: integer
+                  default: null
+                beginning_cut_off_counter:
+                  type: number
+                ending_cut_off_counter:
+                  type: number
+                total_return:
+                  type: number
+                is_complete: 
+                  type: boolean
+                  default: false
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+  /api/cut-offs:
+    get:
+      tags:
+        - Sync From Server
+      parameters:
+        - in: query
+          name: branch_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the branch to get
+        - in: query
+          name: pos_machine_id
+          schema:
+            type: integer
+          required: true
+          description: ID of the machine to get
+        - in: query
+          name: device_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the device
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+    post:
+      tags:
+        - Sync To Server
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                device_id:
+                  type: integer
+                cut_off_id:
+                  type: integer
+                end_of_day_id:
+                  type: integer
+                pos_machine_id:
+                  type: integer
+                branch_id:
+                  type: integer
+                beginning_or:
+                  type: string
+                  default: null
+                ending_or:
+                  type: string
+                  default: null
+                beginning_amount:
+                  type: number
+                ending_amount:
+                  type: number
+                total_transactions:
+                  type: integer
+                gross_sales:
+                  type: number
+                net_sales:
+                  type: number
+                vatable_sales:
+                  type: number
+                vat_exempt_sales:
+                  type: number
+                vat_amount:
+                  type: number
+                vat_expense:
+                  type: number
+                void_amount:
+                  type: number
+                total_change:
+                  type: number
+                total_payout:
+                  type: number
+                total_service_charge:
+                  type: number
+                total_discount_amount:
+                  type: number
+                total_cost:
+                  type: number
+                total_sk:
+                  type: number
+                cashier_id:
+                  type: integer
+                cashier_name:
+                  type: string
+                  default: null
+                admin_id:
+                  type: integer
+                admin_name:
+                  type: string
+                  default: null
+                shift_number:
+                  type: string
+                is_sent_to_server:
+                  type: boolean
+                  default: false
+                treg:
+                  type: string
+                  default: null
+                reading_number:
+                  type: number
+                void_qty:
+                  type: number
+                total_short_over:
+                  type: number
+                total_zero_rated_amount:
+                  type: number
+                print_string:
+                  type: string
+                company_id:
+                  type: integer
+                  default: null
+                total_return:
+                  type: number
+                is_complete:
+                  type: boolean
+                  default: false
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+
+  /api/take-order-discounts:
+    post:
+      tags:
+        - Sync To Server
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                device_id:
+                  type: integer
+                discount_id:
+                  type: integer
+                  minimum: 1
+                pos_machine_id:
+                  type: integer
+                branch_id:
+                  type: integer
+                transaction_id:
+                  type: integer
+                custom_discount_id:
+                  type: integer
+                discount_type_id:
+                  type: integer
+                value:
+                  type: number
+                discount_amount:
+                  type: number
+                vat_exempt_amount:
+                  type: number
+                cashier_id:
+                  type: integer
+                authorize_id:
+                  type: integer
+                is_void:
+                  type: boolean
+                is_sent_to_server:
+                  type: boolean
+                is_cut_off:
+                  type: boolean
+                discount_name:
+                  type: string
+                type:
+                  type: string
+                cashier_name:
+                  type: string
+                authorize_name:
+                  type: string
+                void_by_id:
+                  type: integer
+                void_by:
+                  type: string
+                void_at:
+                  type: string
+                  default: null
+                cut_off_id:
+                  type: integer
+                shift_number:
+                  type: integer
+                treg:
+                  type: string
+                vat_expense:
+                  type: number
+                is_zero_rated:
+                  type: boolean
+                gross_amount:
+                  type: number
+                net_amount:
+                  type: number
+                is_completed:
+                  type: boolean
+                  default: false
+                completed_at:
+                  type: string
+                  default: null
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+    get:
+      tags:
+        - Sync From Server
+      parameters:
+        - in: query
+          name: branch_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the branch to get
+        - in: query
+          name: transaction_id
+          schema:
+            type: integer
+          description: Numeric ID of the transaction to get
+        - in: query
+          name: device_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the device
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+
+  /api/discounts:
+    post:
+      tags:
+        - Sync To Server
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                device_id:
+                  type: integer
+                discount_id:
+                  type: integer
+                  minimum: 1
+                pos_machine_id:
+                  type: integer
+                branch_id:
+                  type: integer
+                transaction_id:
+                  type: integer
+                custom_discount_id:
+                  type: integer
+                discount_type_id:
+                  type: integer
+                value:
+                  type: number
+                discount_amount:
+                  type: number
+                vat_exempt_amount:
+                  type: number
+                cashier_id:
+                  type: integer
+                authorize_id:
+                  type: integer
+                is_void:
+                  type: boolean
+                is_sent_to_server:
+                  type: boolean
+                is_cut_off:
+                  type: boolean
+                discount_name:
+                  type: string
+                type:
+                  type: string
+                cashier_name:
+                  type: string
+                authorize_name:
+                  type: string
+                void_by_id:
+                  type: integer
+                void_by:
+                  type: string
+                void_at:
+                  type: string
+                  default: null
+                cut_off_id:
+                  type: integer
+                shift_number:
+                  type: integer
+                treg:
+                  type: string
+                vat_expense:
+                  type: number
+                is_zero_rated:
+                  type: boolean
+                gross_amount:
+                  type: number
+                net_amount:
+                  type: number
+                company_id:
+                  type: integer
+                  default: null
+                is_completed:
+                  type: boolean
+                  default: false
+                completed_at:
+                  type: string
+                  default: null
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+    get:
+      tags:
+        - Sync From Server
+      parameters:
+        - in: query
+          name: branch_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the branch to get
+        - in: query
+          name: pos_machine_id
+          schema:
+            type: integer
+          required: true
+          description: ID of the machine to get
+        - in: query
+          name: device_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the device
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+
+  /api/take-order-discount-details:
+    post:
+      tags:
+        - Sync To Server
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                device_id:
+                  type: integer
+                discount_details_id:
+                  type: integer
+                discount_id:
+                  type: integer
+                pos_machine_id:
+                  type: integer
+                branch_id:
+                  type: integer
+                custom_discount_id:
+                  type: integer
+                transaction_id:
+                  type: integer
+                order_id:
+                  type: integer
+                discount_type_id:
+                  type: integer
+                value:
+                  type: number
+                discount_amount:
+                  type: number
+                vat_exempt_amount:
+                  type: number
+                type:
+                  type: string
+                is_void:
+                  type: boolean
+                void_by_id:
+                  type: number
+                void_by:
+                  type: string
+                void_at:
+                  type: string
+                  default: null
+                is_sent_to_server:
+                  type: boolean
+                is_cut_off:
+                  type: boolean
+                cut_off_id:
+                  type: number
+                is_vat_exempt:
+                  type: boolean
+                shift_number:
+                  type: string
+                treg:
+                  type: string
+                vat_expense:
+                  type: number
+                is_zero_rated:
+                  type: boolean
+                is_completed:
+                  type: boolean
+                  default: false
+                completed_at:
+                  type: string
+                  default: null
+
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+    get:
+      tags:
+        - Sync From Server
+      parameters:
+        - in: query
+          name: branch_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the branch to get
+        - in: query
+          name: transaction_id
+          schema:
+            type: integer
+          description: Numeric ID of the transaction to get
+        - in: query
+          name: device_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the device
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+
+  /api/discount-details:
+    post:
+      tags:
+        - Sync To Server
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                device_id:
+                  type: integer
+                discount_details_id:
+                  type: integer
+                discount_id:
+                  type: integer
+                pos_machine_id:
+                  type: integer
+                branch_id:
+                  type: integer
+                custom_discount_id:
+                  type: integer
+                transaction_id:
+                  type: integer
+                order_id:
+                  type: integer
+                discount_type_id:
+                  type: integer
+                value:
+                  type: number
+                discount_amount:
+                  type: number
+                vat_exempt_amount:
+                  type: number
+                type:
+                  type: string
+                is_void:
+                  type: boolean
+                void_by_id:
+                  type: number
+                void_by:
+                  type: string
+                void_at:
+                  type: string
+                  default: null
+                is_sent_to_server:
+                  type: boolean
+                is_cut_off:
+                  type: boolean
+                cut_off_id:
+                  type: number
+                is_vat_exempt:
+                  type: boolean
+                shift_number:
+                  type: string
+                treg:
+                  type: string
+                vat_expense:
+                  type: number
+                is_zero_rated:
+                  type: boolean
+                company_id:
+                  type: integer
+                  default: null
+                is_completed:
+                  type: boolean
+                  default: false
+                completed_at:
+                  type: string
+                  default: null
+
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+    get:
+      tags:
+        - Sync From Server
+      parameters:
+        - in: query
+          name: branch_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the branch to get
+        - in: query
+          name: pos_machine_id
+          schema:
+            type: integer
+          required: true
+          description: ID of the machine to get
+        - in: query
+          name: device_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the device
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+
+  /api/machines/{machineId}:
+    get:
+      tags:
+        - Sync From Server
+      parameters:
+        - in: path
+          name: machineId
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the machine to get
+        - in: query
+          name: device_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the device
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+    put:
+      tags:
+        - Sync To Server
+      parameters:
+        - in: path
+          name: machineId
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the machine
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                device_id:
+                  type: integer
+                or_counter:
+                  type: integer
+                x_reading_counter:
+                  type: integer
+                z_reading_counter:
+                  type: integer
+                void_counter:
+                  type: integer
+                or_reset_counter:
+                  type: integer
+                gt_counter:
+                  type: integer
+                payout_counter:
+                  type: integer
+
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+
+  /api/payment-other-informations:
+    post:
+      tags:
+        - Sync To Server
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                device_id:
+                  type: integer
+                payment_other_information_id:
+                  type: integer
+                pos_machine_id:
+                  type: integer
+                branch_id:
+                  type: integer
+                transaction_id:
+                  type: integer
+                payment_id:
+                  type: integer
+                name:
+                  type: string
+                value:
+                  type: string
+                is_cut_off:
+                  type: boolean
+                cut_off_id:
+                  type: integer
+                is_void:
+                  type: boolean
+                is_sent_to_server:
+                  type: boolean
+                treg:
+                  type: string
+                company_id:
+                  type: integer
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+    get:
+      tags:
+        - Sync From Server
+      parameters:
+        - in: query
+          name: branch_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the branch to get
+        - in: query
+          name: pos_machine_id
+          schema:
+            type: integer
+          required: true
+          description: ID of the machine to get
+        - in: query
+          name: device_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the device
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+
+  /api/take-order-discount-other-informations:
+    post:
+      tags:
+        - Sync To Server
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                device_id:
+                  type: integer
+                discount_other_information_id:
+                  type: integer
+                pos_machine_id:
+                  type: integer
+                branch_id:
+                  type: integer
+                transaction_id:
+                  type: integer
+                discount_id:
+                  type: integer
+                name:
+                  type: string
+                value:
+                  type: string
+                is_cut_off:
+                  type: boolean
+                cut_off_id:
+                  type: integer
+                is_void:
+                  type: boolean
+                is_sent_to_server:
+                  type: boolean
+                treg:
+                  type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+    get:
+      tags:
+        - Sync From Server
+      parameters:
+        - in: query
+          name: branch_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the branch to get
+        - in: query
+          name: transaction_id
+          schema:
+            type: integer
+          description: Numeric ID of the transaction to get
+        - in: query
+          name: device_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the device
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+
+  /api/discount-other-informations:
+    post:
+      tags:
+        - Sync To Server
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                device_id:
+                  type: integer
+                discount_other_information_id:
+                  type: integer
+                pos_machine_id:
+                  type: integer
+                branch_id:
+                  type: integer
+                transaction_id:
+                  type: integer
+                discount_id:
+                  type: integer
+                name:
+                  type: string
+                value:
+                  type: string
+                is_cut_off:
+                  type: boolean
+                cut_off_id:
+                  type: integer
+                is_void:
+                  type: boolean
+                is_sent_to_server:
+                  type: boolean
+                treg:
+                  type: string
+                company_id:
+                  type: integer
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+    get:
+      tags:
+        - Sync From Server
+      parameters:
+        - in: query
+          name: branch_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the branch to get
+        - in: query
+          name: pos_machine_id
+          schema:
+            type: integer
+          required: true
+          description: ID of the machine to get
+        - in: query
+          name: device_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the device
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+
+  /api/cut-off-departments:
+    post:
+      tags:
+        - Sync To Server
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                device_id:
+                  type: integer
+                cut_off_department_id:
+                  type: integer
+                pos_machine_id:
+                  type: integer
+                branch_id:
+                  type: integer
+                cut_off_id:
+                  type: integer
+                department_id:
+                  type: integer
+                name:
+                  type: string
+                transaction_count:
+                  type: integer
+                amount:
+                  type: number
+                end_of_day_id:
+                  type: integer
+                is_sent_to_server:
+                  type: boolean
+                treg:
+                  type: string
+                is_cut_off:
+                  type: boolean
+                company_id:
+                  type: integer
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+    get:
+      tags:
+        - Sync From Server
+      parameters:
+        - in: query
+          name: branch_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the branch to get
+        - in: query
+          name: pos_machine_id
+          schema:
+            type: integer
+          required: true
+          description: ID of the machine to get
+        - in: query
+          name: device_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the device
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+
+  /api/cut-off-discounts:
+    post:
+      tags:
+        - Sync To Server
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                device_id:
+                  type: integer
+                cut_off_discount_id:
+                  type: integer
+                pos_machine_id:
+                  type: integer
+                branch_id:
+                  type: integer
+                cut_off_id:
+                  type: integer
+                discount_type_id:
+                  type: integer
+                name:
+                  type: string
+                transaction_count:
+                  type: integer
+                amount:
+                  type: number
+                end_of_day_id:
+                  type: integer
+                is_sent_to_server:
+                  type: boolean
+                treg:
+                  type: string
+                is_cut_off:
+                  type: boolean
+                company_id:
+                  type: integer
+                is_zero_rated:
+                  type: boolean
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+    get:
+      tags:
+        - Sync From Server
+      parameters:
+        - in: query
+          name: branch_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the branch to get
+        - in: query
+          name: pos_machine_id
+          schema:
+            type: integer
+          required: true
+          description: ID of the machine to get
+        - in: query
+          name: device_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the device
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+
+  /api/cut-off-payments:
+    post:
+      tags:
+        - Sync To Server
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                device_id:
+                  type: integer
+                cut_off_payment_id:
+                  type: integer
+                pos_machine_id:
+                  type: integer
+                branch_id:
+                  type: integer
+                cut_off_id:
+                  type: integer
+                payment_type_id:
+                  type: integer
+                name:
+                  type: string
+                transaction_count:
+                  type: integer
+                amount:
+                  type: number
+                end_of_day_id:
+                  type: integer
+                is_sent_to_server:
+                  type: boolean
+                treg:
+                  type: string
+                is_cut_off:
+                  type: boolean
+                company_id:
+                  type: integer
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+    get:
+      tags:
+        - Sync From Server
+      parameters:
+        - in: query
+          name: branch_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the branch to get
+        - in: query
+          name: pos_machine_id
+          schema:
+            type: integer
+          required: true
+          description: ID of the machine to get
+        - in: query
+          name: device_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the device
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+
+  /api/end-of-day-discounts:
+    post:
+      tags:
+        - Sync To Server
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                device_id:
+                  type: integer
+                end_of_day_discount_id:
+                  type: integer
+                pos_machine_id:
+                  type: integer
+                branch_id:
+                  type: integer
+                end_of_day_id:
+                  type: integer
+                discount_type_id:
+                  type: integer
+                name:
+                  type: string
+                transaction_count:
+                  type: integer
+                amount:
+                  type: number
+                is_sent_to_server:
+                  type: boolean
+                treg:
+                  type: string
+                company_id:
+                  type: integer
+                is_zero_rated:
+                  type: boolean
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+
+  /api/end-of-day-payments:
+    post:
+      tags:
+        - Sync To Server
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                device_id:
+                  type: integer
+                end_of_day_payment_id:
+                  type: integer
+                pos_machine_id:
+                  type: integer
+                branch_id:
+                  type: integer
+                end_of_day_id:
+                  type: integer
+                payment_type_id:
+                  type: integer
+                name:
+                  type: string
+                transaction_count:
+                  type: integer
+                amount:
+                  type: number
+                is_sent_to_server:
+                  type: boolean
+                treg:
+                  type: string
+                company_id:
+                  type: integer
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+
+  /api/end-of-day-departments:
+    post:
+      tags:
+        - Sync To Server
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                device_id:
+                  type: integer
+                end_of_day_department_id:
+                  type: integer
+                pos_machine_id:
+                  type: integer
+                branch_id:
+                  type: integer
+                end_of_day_id:
+                  type: integer
+                name:
+                  type: string
+                transaction_count:
+                  type: integer
+                amount:
+                  type: number
+                is_sent_to_server:
+                  type: boolean
+                treg:
+                  type: string
+                company_id:
+                  type: integer
+                department_id:
+                  type: integer
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+
+  /api/cash-funds:
+    post:
+      tags:
+        - Sync To Server
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                device_id:
+                  type: integer
+                cash_fund_id:
+                  type: integer
+                pos_machine_id:
+                  type: integer
+                branch_id:
+                  type: integer
+                amount:
+                  type: number
+                cashier_id:
+                  type: integer
+                cashier_name:
+                  type: string
+                  default: null
+                is_cut_off:
+                  type: boolean
+                  default: false
+                cut_off_id:
+                  type: integer
+                  default: 0
+                end_of_day_id:
+                  type: integer
+                  default: 0
+                is_sent_to_server:
+                  type: boolean
+                  default: false
+                shift_number:
+                  type: integer
+                treg:
+                  type: string
+                  default: null
+                company_id:
+                  type: integer
+                  default: null
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+    get:
+      tags:
+        - Sync From Server
+      parameters:
+        - in: query
+          name: branch_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the branch to get
+        - in: query
+          name: pos_machine_id
+          schema:
+            type: integer
+          required: true
+          description: ID of the machine to get
+        - in: query
+          name: device_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the device
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+
+  /api/cash-fund-denominations:
+    post:
+      tags:
+        - Sync To Server
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                device_id:
+                  type: integer
+                cash_fund_denomination_id:
+                  type: integer
+                pos_machine_id:
+                  type: integer
+                branch_id:
+                  type: integer
+                cash_fund_id:
+                  type: integer
+                cash_denomination_id:
+                  type: integer
+                name:
+                  type: string
+                  default: null
+                amount:
+                  type: number
+                qty:
+                  type: number
+                total:
+                  type: number
+                is_cut_off:
+                  type: boolean
+                  default: false
+                cut_off_id:
+                  type: integer
+                  default: 0
+                end_of_day_id:
+                  type: integer
+                  default: 0
+                is_sent_to_server:
+                  type: boolean
+                  default: false
+                shift_number:
+                  type: integer
+                treg:
+                  type: string
+                  default: null
+                company_id:
+                  type: integer
+                  default: null
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+    get:
+      tags:
+        - Sync From Server
+      parameters:
+        - in: query
+          name: branch_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the branch to get
+        - in: query
+          name: pos_machine_id
+          schema:
+            type: integer
+          required: true
+          description: ID of the machine to get
+        - in: query
+          name: device_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the device
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+
+  /api/audit-trails:
+    post:
+      tags:
+        - Sync To Server
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                device_id:
+                  type: integer
+                audit_trail_id:
+                  type: integer
+                pos_machine_id:
+                  type: integer
+                branch_id:
+                  type: integer
+                user_id:
+                  type: integer
+                user_name:
+                  type: string
+                transaction_id:
+                  type: integer
+                action:
+                  type: string
+                description:
+                  type: string
+                authorize_id:
+                  type: integer
+                authorize_name:
+                  type: string
+                  default: null
+                is_sent_to_server:
+                  type: boolean
+                  default: false
+                treg:
+                  type: string
+                  default: null
+                order_id:
+                  type: integer
+                  default: null
+                price_change_reason_id:
+                  type: integer
+                  default: null
+                company_id:
+                  type: integer
+                  default: null
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+    get:
+      tags:
+        - Sync From Server
+      parameters:
+        - in: query
+          name: branch_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the branch to get
+        - in: query
+          name: pos_machine_id
+          schema:
+            type: integer
+          required: true
+          description: ID of the machine to get
+        - in: query
+          name: device_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the device
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+          
+  /api/cut-off-products:
+    post:
+      tags:
+        - Sync To Server
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                device_id:
+                  type: integer
+                cut_off_product_id:
+                  type: integer
+                pos_machine_id:
+                  type: integer
+                branch_id:
+                  type: integer
+                company_id:
+                  type: integer
+                cut_off_id:
+                  type: integer
+                product_id:
+                  type: integer
+                qty:
+                  type: integer
+                is_cut_off:
+                  type: boolean
+                  default: false
+                cut_off_at:
+                  type: string
+                  default: null
+                end_of_day_id:
+                  type: integer
+                  default: 0
+                is_sent_to_server:
+                  type: boolean
+                  default: false
+                treg:
+                  type: string
+                  default: null
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+    get:
+      tags:
+        - Sync From Server
+      parameters:
+        - in: query
+          name: branch_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the branch to get
+        - in: query
+          name: pos_machine_id
+          schema:
+            type: integer
+          required: true
+          description: ID of the machine to get
+        - in: query
+          name: device_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the device
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+
+  /api/end-of-day-products:
+    post:
+      tags:
+        - Sync To Server
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                device_id:
+                  type: integer
+                end_of_day_product_id:
+                  type: integer
+                pos_machine_id:
+                  type: integer
+                branch_id:
+                  type: integer
+                company_id:
+                  type: integer
+                end_of_day_id:
+                  type: integer
+                product_id:
+                  type: integer
+                qty:
+                  type: integer
+                is_sent_to_server:
+                  type: boolean
+                  default: false
+                treg:
+                  type: string
+                  default: null
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+    get:
+      tags:
+        - Sync From Server
+      parameters:
+        - in: query
+          name: branch_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the branch to get
+        - in: query
+          name: pos_machine_id
+          schema:
+            type: integer
+          required: true
+          description: ID of the machine to get
+        - in: query
+          name: device_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the device
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+
+  /api/payouts:
+    post:
+      tags:
+        - Sync To Server
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                device_id:
+                  type: integer
+                payout_id:
+                  type: integer
+                pos_machine_id:
+                  type: integer
+                branch_id:
+                  type: integer
+                company_id:
+                  type: integer
+                control_number:
+                  type: string
+                amount:
+                  type: number
+                reason:
+                  type: string
+                cashier_id:
+                  type: integer
+                cashier_name:
+                  type: string
+                  default: null
+                authorize_id:
+                  type: integer
+                  default: null
+                authorize_name:
+                  type: string
+                  default: null
+                is_sent_to_server:
+                  type: boolean
+                  default: false
+                is_cut_off:
+                  type: boolean
+                  default: false
+                cut_off_id:
+                  type: integer
+                  default: 0
+                cut_off_at:
+                  type: string
+                  default: null
+                treg:
+                  type: string
+                  default: null
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+    get:
+      tags:
+        - Sync From Server
+      parameters:
+        - in: query
+          name: branch_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the branch to get
+        - in: query
+          name: pos_machine_id
+          schema:
+            type: integer
+          required: true
+          description: ID of the machine to get
+        - in: query
+          name: device_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the device
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+
+  /api/official-receipt-informations:
+    post:
+      tags:
+        - Sync To Server
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                device_id:
+                  type: integer
+                official_receipt_information_id:
+                  type: integer
+                pos_machine_id:
+                  type: integer
+                branch_id:
+                  type: integer
+                company_id:
+                  type: integer
+                transaction_id:
+                  type: integer
+                name:
+                  type: string
+                address:
+                  type: string
+                tin:
+                  type: string
+                business_style:
+                  type: string
+                is_void:
+                  type: boolean
+                  default: false
+                void_by_id:
+                  type: integer
+                  default: null
+                void_name:
+                  type: string
+                  default: null
+                void_at:
+                  type: string
+                  default: null
+                is_sent_to_server:
+                  type: boolean
+                  default: false
+                treg:
+                  type: string
+                  default: null
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+    get:
+      tags:
+        - Sync From Server
+      parameters:
+        - in: query
+          name: branch_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the branch to get
+        - in: query
+          name: pos_machine_id
+          schema:
+            type: integer
+          required: true
+          description: ID of the machine to get
+        - in: query
+          name: device_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the device
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+
+  /api/spot-audits:
+    post:
+      tags:
+        - Sync To Server
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                device_id:
+                  type: integer
+                spot_audit_id:
+                  type: integer
+                pos_machine_id:
+                  type: integer
+                branch_id:
+                  type: integer
+                company_id:
+                  type: integer
+                beginning_or: 
+                  type: number
+                ending_or:
+                  type: number
+                beginning_amount:
+                  type: number
+                ending_amount:
+                  type: number
+                total_transactions:
+                  type: integer
+                gross_sales:
+                  type: number
+                net_sales:
+                  type: number
+                vatable_sales:
+                  type: number
+                vat_exempt_sales:
+                  type: number
+                vat_amount:
+                  type: number
+                vat_expense:
+                  type: number
+                void_qty:
+                  type: integer
+                void_amount:
+                  type: number
+                total_change:
+                  type: number
+                total_payout:
+                  type: number
+                total_service_charge:
+                  type: number
+                total_discount_amount:
+                  type: number
+                total_cost:
+                  type: number
+                safekeeping_amount:
+                  type: number
+                safekeeping_short_over:
+                  type: number
+                total_sk:
+                  type: number
+                total_short_over:
+                  type: number
+                cashier_id:
+                  type: integer
+                cashier_name:
+                  type: string
+                  default: null
+                admin_id:
+                  type: integer
+                  default: null
+                admin_name:
+                  type: string
+                  default: null
+                shift_number:
+                  type: integer
+                is_cut_off:
+                  type: boolean
+                  default: false
+                cut_off_id:
+                  type: integer
+                  default: 0
+                is_sent_to_server:
+                  type: boolean
+                  default: false
+                treg:
+                  type: string
+                  default: null
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+    get:
+      tags:
+        - Sync From Server
+      parameters:
+        - in: query
+          name: branch_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the branch to get
+        - in: query
+          name: pos_machine_id
+          schema:
+            type: integer
+          required: true
+          description: ID of the machine to get
+        - in: query
+          name: device_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the device
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+
+  /api/spot-audit-denominations:
+    post:
+      tags:
+        - Sync To Server
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                device_id:
+                  type: integer
+                spot_audit_denomination_id:
+                  type: integer
+                pos_machine_id:
+                  type: integer
+                branch_id:
+                  type: integer
+                company_id:
+                  type: integer
+                spot_audit_id:
+                  type: integer
+                cash_denomination_id:
+                  type: integer
+                name:
+                  type: string
+                  default: null
+                amount:
+                  type: number
+                qty:
+                  type: integer
+                total:
+                  type: number
+                is_cut_off:
+                  type: boolean
+                  default: false
+                cut_off_id:
+                  type: integer
+                  default: 0
+                is_sent_to_server:
+                  type: boolean
+                  default: false
+                shift_number:
+                  type: integer
+                treg:
+                  type: string
+                  default: null
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+    get:
+      tags:
+        - Sync From Server
+      parameters:
+        - in: query
+          name: branch_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the branch to get
+        - in: query
+          name: pos_machine_id
+          schema:
+            type: integer
+          required: true
+          description: ID of the machine to get
+        - in: query
+          name: device_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the device
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+
+  /api/branch-product-soh:
+    get:
+      tags:
+        - Sync From Server
+      parameters:
+        - in: query
+          name: branch_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the branch to get
+        - in: query
+          name: product_id
+          schema:
+            type: integer
+          required: true
+        - in: query
+          name: device_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the device
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+
+  /api/unredeemed-ar-transactions:
+    get:
+      tags:
+        - Sync From Server
+      parameters:
+        - in: query
+          name: branch_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the branch to get
+        - in: query
+          name: device_id
+          schema:
+            type: integer
+          required: true
+          description: Numeric ID of the device
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+
+
+  /api/ar-transactions:
+    post:
+      tags:
+        - Sync To Server
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                device_id:
+                  type: integer
+                pos_machine_id:
+                  type: integer
+                transaction_id:
+                  type: integer
+                is_void:
+                  type: boolean
+                  default: false
+                void_by_id:
+                  type: integer
+                  default: null
+                void_at:
+                  type: string
+                  default: null
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string

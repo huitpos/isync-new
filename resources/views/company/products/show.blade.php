@@ -37,6 +37,26 @@
                 <div class="text-gray-600">{{ $product->code }}</div>
             </div>
 
+            {{-- CL-122: has this item ever been used in iSync? (to judge before making it inactive) --}}
+            @php($usage = \App\Support\ProductUsage::of($product))
+            <div class="pb-1 fs-6 mt-2">
+                <div class="fw-bold">Used in iSync</div>
+                <div class="text-gray-600">
+                    @if ($usage['used'])
+                        <span class="badge badge-light-success">Yes</span>
+                        @if ($usage['sales']) {{ number_format($usage['sales']) }} sale line(s), last {{ \Illuminate\Support\Str::of($usage['last_sale'])->substr(0, 10) }}. @endif
+                        @if ($usage['moves']) {{ number_format($usage['moves']) }} stock movement(s), last {{ \Illuminate\Support\Str::of($usage['last_move'])->substr(0, 10) }}. @endif
+                        @foreach ($usage['documents'] as $label => $n) {{ $n }} in {{ $label }}. @endforeach
+                        @if ($usage['is_set']) It is a set. @endif
+                        @if ($usage['piece_of_sets']) Piece of set(s) {{ implode(', ', $usage['piece_of_sets']) }}. @endif
+                        @if ($usage['erp']) Created by the ERP. @endif
+                    @else
+                        <span class="badge badge-light-warning">No</span>
+                        Never sold, received, moved or counted in iSync (sales before the branch used iSync are not included).
+                    @endif
+                </div>
+            </div>
+
             <div class="pb-1 fs-6 mt-2">
                 <div class="fw-bold">SKU</div>
                 <div class="text-gray-600">{{ $product->sku }}</div>

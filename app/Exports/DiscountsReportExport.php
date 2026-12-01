@@ -79,10 +79,11 @@ class DiscountsReportExport implements FromCollection, WithHeadings, WithMapping
                     $join->on('transactions.branch_id', '=', 'discounts.branch_id');
                     $join->on('transactions.pos_machine_id', '=', 'discounts.pos_machine_id');
             })
-            ->whereBetween('discounts.treg', [$this->startDate, $this->endDate])
+            ->whereRaw('COALESCE(transactions.completed_at, transactions.treg) BETWEEN ? AND ?', [$this->startDate, $this->endDate]) // CL-065: day the sale was paid
             ->where('discounts.is_void', false)
             ->where('transactions.is_void', false)
             ->where('transactions.is_complete', true)
+            ->whereRaw('NOT (transactions.is_account_receivable = 1 AND transactions.is_account_receivable_redeem = 0)') // CL-062: unpaid charge is not a sale until paid
             ->whereIn('discounts.discount_type_id', $this->filterDiscountTypes)
             ->where('discounts.branch_id', $this->branchId)
             ->get();

@@ -39,7 +39,8 @@ class PosMachineRepository implements PosMachineRepositoryInterface
                     'barangay',
                 ]
             ],
-            'deviceInfo'
+            // CL-134: the machine's current registration (newest active device), not its first one ever
+            'deviceInfo' => fn ($q) => $q->where('status', 'active')->orderByDesc('id'),
         ])->where($parameters)->get();
     }
 

@@ -64,6 +64,8 @@ class ZReadingReportExport implements FromCollection, WithHeadings, WithMapping,
             'Vat Discount',
             'Vat Amount',
             'Service Charge',
+            'Short/Over', // CL-054
+            'Cash Fund', // CL-054
         ];
 
         $paymentTypes = [];
@@ -98,7 +100,7 @@ class ZReadingReportExport implements FromCollection, WithHeadings, WithMapping,
     public function collection()
     {
         $endOfDays = EndOfDay::where('branch_id', $this->branchId)
-            ->whereBetween('treg', [$this->startDate, $this->endDate])
+            ->whereRaw('COALESCE(generated_date, treg) BETWEEN ? AND ?', [$this->startDate, $this->endDate]) // CL-038: business date
             ->get();
 
         return new Collection($endOfDays);
@@ -118,14 +120,15 @@ class ZReadingReportExport implements FromCollection, WithHeadings, WithMapping,
     {
         $cutOffs = CutOff::where('branch_id', $endOfDays->branch_id)
             ->where([
-                'end_of_day_id' => $endOfDays->end_of_day_id
+                'end_of_day_id' => $endOfDays->end_of_day_id,
+                'pos_machine_id' => $endOfDays->pos_machine_id, // CL-038: this machine's X readings only
             ])
             ->get();
         $cutOffIds = $cutOffs->pluck('cut_off_id')->unique()->toArray();
 
         $data = [
             $endOfDays->machine->machine_number, //Machine #
-            $endOfDays->treg, //Date
+            $endOfDays->generated_date ?? $endOfDays->treg, //Date - CL-038: business date (when the Z was made)
             $endOfDays->reading_number, //Z-Read No.
             $endOfDays->beginning_or, //Beginning Official Receipt.
             $endOfDays->ending_or, //Ending Official Receipt
@@ -138,18 +141,13 @@ class ZReadingReportExport implements FromCollection, WithHeadings, WithMapping,
             number_format($endOfDays->vat_expense ?: 0, 2), //Vat Discount
             number_format($endOfDays->vat_amount ?: 0, 2), //Vat Amount
             number_format($endOfDays->total_service_charge ?: 0, 2), //Service Charge
+            number_format((float) ($endOfDays->total_short_over ?? 0), 2), // CL-054 Short/Over (sum of the day's X)
+            number_format((float) ($endOfDays->total_cash_fund ?? 0), 2), // CL-054 Cash Fund
         ];
 
+        $split = \App\Support\PaymentSplit::byType($endOfDays->branch_id, $endOfDays->pos_machine_id, $cutOffIds); // CL-055: cash net of change
         foreach ($this->paymentTypes as $paymentType) {
-            $payments = Payment::where([
-                'payment_type_id' => $paymentType->id,
-                'branch_id' => $endOfDays->branch_id,
-                'is_void' => false
-            ])
-            ->whereIn('cut_off_id', $cutOffIds)
-            ->get();
-
-            $data[] = number_format($payments->sum('amount') ?: 0, 2);
+            $data[] = number_format($split[$paymentType->id] ?? 0, 2);
         }
 
         $data[] = number_format($endOfDays->void_amount ?: 0, 2); //Void
@@ -158,6 +156,7 @@ class ZReadingReportExport implements FromCollection, WithHeadings, WithMapping,
             $discounts = Discount::where([
                 'discount_type_id' => $discountType->id,
                 'branch_id' => $endOfDays->branch_id,
+                'pos_machine_id' => $endOfDays->pos_machine_id, // CL-038
                 'is_void' => false
             ])
             ->whereIn('cut_off_id', $cutOffIds)

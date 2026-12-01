@@ -48,5 +48,9 @@ class RouteServiceProvider extends ServiceProvider
         RateLimiter::for('api', function (Request $request) {
             return Limit::perMinute(10000)->by($request->user()?->id ?: $request->ip());
         });
+        // CL-044: ERP API - 60 calls a minute per key
+        RateLimiter::for('erp', function (Request $request) {
+            return Limit::perMinute(60)->by('erp:' . ($request->attributes->get('erp_token_id') ?: $request->ip()));
+        });
     }
 }

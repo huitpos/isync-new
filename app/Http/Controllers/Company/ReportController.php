@@ -16,7 +16,6 @@ use App\Models\Branch;
 use App\Models\Product;
 
 use App\DataTables\Company\Reports\TransactionsDataTable;
-use App\Exports\TestExport;
 use App\Exports\SalesTransactionReportExport;
 use App\Exports\VoidTransactionsReportExport;
 use App\Exports\VatSalesReportExport;
@@ -78,26 +77,13 @@ class ReportController extends Controller
         return view('company.reports.viewTransaction', compact('company', 'transaction'));
     }
 
-    /**
-     * Export users with a custom query and data manipulation based on URL parameters.
-     *
-     * @return \Illuminate\Support\Collection
-     */
-    public function exportCustomUsers(Request $request)
-    {
-        $startDate = $request->query('start_date');
-        $endDate = $request->query('end_date');
-
-        return Excel::download(new TestExport($startDate, $endDate), 'custom_users.xlsx');
-    }
-
     public function salesInvoicesReport(Request $request)
     {
         $company = $request->attributes->get('company');
 
         $branches = $company->activeBranches;
         
-        $branchId = $request->query('branch_id', $branches->first()->id);
+        $branchId = (int) $request->query('branch_id', $branches->first()->id); // CL-080
 
         $dateParam = $request->input('date_range', null);
 
@@ -120,6 +106,7 @@ class ReportController extends Controller
 
         $transactions = Transaction::where('branch_id', $branchId)
             ->where('is_complete', true)
+            ->whereRaw('NOT (is_account_receivable = 1 AND is_account_receivable_redeem = 0)') // CL-062: unpaid charge is not a sale until paid
             ->whereBetween('completed_at', [$startDate, $endDate])
             ->get();
 
@@ -136,7 +123,7 @@ class ReportController extends Controller
 
         $branches = $company->activeBranches;
 
-        $branchId = $request->query('branch_id', $branches->first()->id);
+        $branchId = (int) $request->query('branch_id', $branches->first()->id); // CL-080
 
         $dateParam = $request->input('date_range', null);
 
@@ -172,7 +159,7 @@ class ReportController extends Controller
         return DB::table('transactional_db.transactions')
             ->select(
                 DB::raw('payments.payment_type_name as payment_type'),
-                DB::raw('COUNT(*) as qty'),
+                DB::raw('COUNT(DISTINCT transactions.id) as qty'),
                 DB::raw('SUM(payments.amount) as amount')
             )
             ->join('branches', function ($join) use ($company, $branchId) {
@@ -194,11 +181,26 @@ class ReportController extends Controller
                 }
             })
             ->where('transactions.is_complete', true)
+            ->whereRaw('NOT (transactions.is_account_receivable = 1 AND transactions.is_account_receivable_redeem = 0)') // CL-062: unpaid charge is not a sale until paid
             ->where('transactions.is_void', false)
+            ->where('payments.is_void', false)                 // CL-082: a payment line removed before completing is not money received
+            ->where('payments.is_account_receivable', false)   // CL-082: the "Charge" line of a paid charge is not money; its real payment (cash, GCash...) is counted
             ->whereBetween('transactions.completed_at', [$startDate, $endDate])
             ->groupBy('payments.payment_type_name')
             ->orderByDesc('amount')
-            ->get();
+            ->get()
+            ->map(function ($p) use ($company, $branchId, $startDate, $endDate) {
+                // CL-082: cash is recorded as handed over; the change given back is not money kept
+                if ($p->payment_type === 'Cash') {
+                    $change = DB::table('transactional_db.transactions')->join('branches', 'branches.id', '=', 'transactions.branch_id')
+                        ->where('branches.company_id', $company->id)->when($branchId, fn ($q) => $q->where('transactions.branch_id', $branchId))
+                        ->where('transactions.is_complete', true)->where('transactions.is_void', false)
+                        ->whereRaw('NOT (transactions.is_account_receivable = 1 AND transactions.is_account_receivable_redeem = 0)')
+                        ->whereBetween('transactions.completed_at', [$startDate, $endDate])->sum('transactions.change');
+                    $p->amount = (float) $p->amount - (float) $change;
+                }
+                return $p;
+            })->sortByDesc('amount')->values();
     }
 
     public function paymentSummaryDetails(Request $request)
@@ -211,7 +213,7 @@ class ReportController extends Controller
         }
 
         $paymentType = $request->query('payment_type');
-        $branchId = $request->query('branch_id', $branches->first()->id);
+        $branchId = (int) $request->query('branch_id', $branches->first()->id); // CL-080
         $branch = $branches->firstWhere('id', (int) $branchId);
 
         if (!$branch) {
@@ -268,7 +270,7 @@ class ReportController extends Controller
 
         $totals = (clone $base)
             ->cloneWithout(['columns', 'orders'])
-            ->selectRaw('COUNT(*) as row_count, COALESCE(SUM(payments.amount), 0) as amount_total')
+            ->selectRaw("COUNT(*) as row_count, COALESCE(SUM((payments.amount - CASE WHEN payments.payment_type_name = 'Cash' THEN COALESCE(transactions.`change`, 0) ELSE 0 END)), 0) as amount_total") // CL-083: total = money kept
             ->first();
 
         if ($search === '') {
@@ -277,7 +279,7 @@ class ReportController extends Controller
         } else {
             $filteredTotals = (clone $filtered)
                 ->cloneWithout(['columns', 'orders'])
-                ->selectRaw('COUNT(*) as row_count, COALESCE(SUM(payments.amount), 0) as amount_total')
+                ->selectRaw("COUNT(*) as row_count, COALESCE(SUM((payments.amount - CASE WHEN payments.payment_type_name = 'Cash' THEN COALESCE(transactions.`change`, 0) ELSE 0 END)), 0) as amount_total") // CL-083: total = money kept
                 ->first();
             $recordsFiltered = (int) $filteredTotals->row_count;
             $totalAmount = (float) $filteredTotals->amount_total;
@@ -289,7 +291,10 @@ class ReportController extends Controller
             2 => 'transactions.receipt_number',
             3 => 'transactions.cashier_name',
             4 => 'transactions.shift_number',
-            6 => 'payments.amount',
+            5 => 'cut_offs.reading_number',
+            7 => 'payments.amount',
+            8 => 'transactions.change',
+            9 => DB::raw("(payments.amount - CASE WHEN payments.payment_type_name = 'Cash' THEN COALESCE(transactions.`change`, 0) ELSE 0 END)"),
         ];
         $orderIndex = (int) $request->input('order.0.column', 0);
         $orderColumn = $orderColumns[$orderIndex] ?? 'transactions.completed_at';
@@ -315,7 +320,12 @@ class ReportController extends Controller
                 return '<div>' . e($detail->name) . ': ' . e($detail->value) . '</div>';
             })->implode('');
 
+            $change = $payment->payment_type_name === 'Cash' ? (float) $payment->change : 0.0; // CL-083
             return [
+                'x_number' => $payment->x_number ?? '-',  // CL-083: the X (cashier reading) this sale falls under; '-' = no X yet
+                'handed_over' => number_format($payment->amount, 2),
+                'change' => number_format($change, 2),
+                'kept' => number_format((float) $payment->amount - $change, 2),
                 'date' => Carbon::parse($payment->completed_at)->format('Y-m-d h:i A'),
                 'machine_number' => $payment->machine_number,
                 'receipt_number' => $payment->receipt_number,
@@ -348,8 +358,15 @@ class ReportController extends Controller
                 'payments.payment_id',
                 'payments.transaction_id',
                 'payments.branch_id',
-                'payments.pos_machine_id'
+                'payments.pos_machine_id',
+                'payments.payment_type_name',
+                'transactions.change',          // CL-083
+                'cut_offs.reading_number as x_number'
             )
+            ->leftJoin('transactional_db.cut_offs', function ($j) { // CL-083: the X this sale belongs to
+                $j->on('cut_offs.branch_id', '=', 'transactions.branch_id')->on('cut_offs.pos_machine_id', '=', 'transactions.pos_machine_id')
+                    ->on('cut_offs.cut_off_id', '=', 'transactions.cut_off_id');
+            })
             ->join('branches', function ($join) use ($company, $branchId) {
                 $join->on('transactions.branch_id', '=', 'branches.id')
                     ->where('branches.company_id', '=', $company->id)
@@ -364,7 +381,10 @@ class ReportController extends Controller
             })
             ->leftJoin('pos_machines', 'transactions.pos_machine_id', '=', 'pos_machines.id')
             ->where('transactions.is_complete', true)
+            ->whereRaw('NOT (transactions.is_account_receivable = 1 AND transactions.is_account_receivable_redeem = 0)') // CL-062: unpaid charge is not a sale until paid
             ->where('transactions.is_void', false)
+            ->where('payments.is_void', false)                // CL-083: same rules as the summary (CL-082)
+            ->where('payments.is_account_receivable', false)
             ->whereBetween('transactions.completed_at', [$startDate, $endDate])
             ->when(
                 $paymentType === null || $paymentType === '',
@@ -403,7 +423,7 @@ class ReportController extends Controller
 
         $branches = $company->activeBranches;
 
-        $branchId = $request->query('branch_id', $branches->first()->id);
+        $branchId = (int) $request->query('branch_id', $branches->first()->id); // CL-080
 
         $dateParam = $request->input('date_range', null);
 
@@ -424,7 +444,8 @@ class ReportController extends Controller
         $transactions = Transaction::where('branch_id', $branchId)
             ->where('is_complete', true)
             ->where('is_void', false)
-            ->whereBetween('completed_at', [$startDate, $endDate])
+            ->whereRaw('NOT (is_account_receivable = 1 AND is_account_receivable_redeem = 0)') // CL-061: an unpaid charge is not a sale until paid
+            ->whereRaw('COALESCE(completed_at, treg) BETWEEN ? AND ?', [$startDate, $endDate]) // CL-058
             ->get();
 
         $selectedRangeParam = $request->input('selectedRange', 'Today');
@@ -440,7 +461,7 @@ class ReportController extends Controller
 
         $branches = $company->activeBranches;
 
-        $branchId = $request->query('branch_id', $branches->first()->id);
+        $branchId = (int) $request->query('branch_id', $branches->first()->id); // CL-080
         $paymentTypeId = $request->query('payment_type_id', null);
 
         $dateParam = $request->input('date_range', null);
@@ -501,7 +522,7 @@ class ReportController extends Controller
 
         $branches = $company->activeBranches;
 
-        $branchId = $request->query('branch_id', $branches->first()->id);
+        $branchId = (int) $request->query('branch_id', $branches->first()->id); // CL-080
 
         $dateParam = $request->input('date_range', null);
 
@@ -521,8 +542,9 @@ class ReportController extends Controller
 
         $transactions = Transaction::where('branch_id', $branchId)
             ->where('is_complete', true)
+            ->whereRaw('NOT (is_account_receivable = 1 AND is_account_receivable_redeem = 0)') // CL-062: unpaid charge is not a sale until paid
             ->where('is_void', false)
-            ->whereBetween('treg', [$startDate, $endDate])
+            ->whereRaw('COALESCE(completed_at, treg) BETWEEN ? AND ?', [$startDate, $endDate]) // CL-065: day the sale was paid
             ->get();
 
         $selectedRangeParam = $request->input('selectedRange', 'Today');
@@ -538,7 +560,7 @@ class ReportController extends Controller
 
         $branches = $company->activeBranches;
 
-        $branchId = $request->query('branch_id', $branches->first()->id);
+        $branchId = (int) $request->query('branch_id', $branches->first()->id); // CL-080
 
         $dateParam = $request->input('date_range', null);
 
@@ -577,13 +599,242 @@ class ReportController extends Controller
         return view('company.reports.xReadingReport', compact('company', 'branches', 'cutoffs', 'branchId', 'dateParam', 'paymentTypes', 'discountTypes', 'selectedRangeParam', 'startDateParam', 'endDateParam'));
     }
 
+    // [CL-065] Z stock check results (real-time stock): each Z after the switch vs what its sales moved
+    public function zStockCheckReport(Request $request)
+    {
+        abort_if(!\App\Support\ChargeBalance::isAdmin(auth()->user()), 403, 'Only company admins can see the Z stock check.');
+        $company = $request->attributes->get('company');
+        $branches = $company->activeBranches;
+        $branchId = (int) $request->query('branch_id', $branches->first()->id);
+        abort_if(!$branches->pluck('id')->contains($branchId), 404);
+        $dateText = $request->query('date_range', Carbon::now()->subDays(6)->format('m/d/Y') . ' - ' . Carbon::now()->format('m/d/Y'));
+        try {
+            [$s, $e] = array_map('trim', explode(' - ', $dateText));
+            $startDate = Carbon::parse($s)->format('Y-m-d 00:00:00'); $endDate = Carbon::parse($e)->format('Y-m-d 23:59:59');
+        } catch (\Throwable $t) {
+            $startDate = Carbon::now()->subDays(6)->format('Y-m-d 00:00:00'); $endDate = Carbon::now()->format('Y-m-d 23:59:59');
+        }
+        $switch = \App\Services\SaleStock::switchFor($branchId);
+        $rows = collect();
+        if ($switch) {
+            $zs = DB::connection('transactional_db')->table('end_of_days')->where('branch_id', $branchId)
+                ->where('generated_date', '>=', $switch)->whereBetween('generated_date', [$startDate, $endDate])
+                ->orderByDesc('generated_date')->get(['id', 'pos_machine_id', 'end_of_day_id', 'reading_number', 'generated_date']);
+            $checks = DB::table('z_stock_checks')->whereIn('end_of_day_row_id', $zs->pluck('id'))->get()->keyBy('end_of_day_row_id');
+            $machines = DB::table('pos_machines')->whereIn('id', $zs->pluck('pos_machine_id'))->pluck('name', 'id');
+            $rows = $zs->map(function ($z) use ($checks, $machines) {
+                $c = $checks[$z->id] ?? null;
+                return (object) [
+                    'z_date' => $z->generated_date, 'machine' => $machines[$z->pos_machine_id] ?? ('#' . $z->pos_machine_id),
+                    'reading_number' => $z->reading_number, 'matched' => $c ? (bool) $c->matched : null,
+                    'items_checked' => $c->items_checked ?? '', 'diffs' => $c && $c->differences ? json_decode($c->differences, true) : [],
+                    'checked_at' => $c->updated_at ?? '',
+                ];
+            });
+        }
+        return view('company.reports.zStockCheck', compact('company', 'branches', 'branchId', 'dateText', 'switch', 'rows'));
+    }
+
+    // CL-076: every charge slip of a branch by Charge No. - unpaid, converted to SI, or voided (when, approved by, reason).
+    // Same lines the ERP gets from /api/erp/v1/charges; ?csv=1 downloads it.
+    public function chargeLogReport(Request $request)
+    {
+        $company = $request->attributes->get('company');
+        $branches = $company->activeBranches;
+        $branchId = (int) $request->query('branch_id', $branches->first()->id);
+        abort_if(!$branches->pluck('id')->contains($branchId), 404);
+        $dateText = $request->query('date_range', Carbon::now()->subDays(29)->format('m/d/Y') . ' - ' . Carbon::now()->format('m/d/Y'));
+        try {
+            [$s, $e] = array_map('trim', explode(' - ', $dateText));
+            $startDate = Carbon::parse($s)->format('Y-m-d 00:00:00'); $endDate = Carbon::parse($e)->format('Y-m-d 23:59:59');
+        } catch (\Throwable $t) {
+            $startDate = Carbon::now()->subDays(29)->format('Y-m-d 00:00:00'); $endDate = Carbon::now()->format('Y-m-d 23:59:59');
+        }
+        $status = $request->query('status', '');
+        $rows = DB::connection('transactional_db')->table('transactions')->where('branch_id', $branchId)
+            ->where('is_account_receivable', 1)->whereBetween('treg', [$startDate, $endDate])
+            ->orderByRaw('charge_number IS NULL')->orderByDesc('charge_number')->orderByDesc('treg')->get();
+        $lines = collect(\App\Support\ChargeLog::lines($rows));
+        if ($status !== '') $lines = $lines->where('status', $status)->values();
+        $missing = \App\Support\ChargeLog::missingNumbers($branchId);
+
+        if ($request->boolean('csv')) {
+            $out = fopen('php://temp', 'w+');
+            fputcsv($out, ['Charge No.', 'Control No.', 'Charged', 'Customer', 'Amount', 'Cashier', 'Status', 'SI No.', 'Converted', 'Paid by', 'Voided', 'Void requested by', 'Void approved by', 'Void reason', 'Machine']);
+            foreach ($lines as $l) {
+                fputcsv($out, [$l['charge_no_text'] ?? '-', $l['control_number'], $l['charged_at'], $l['charge_account']['name'], $l['amount'], $l['cashier_name'], $l['status'],
+                    $l['sales_invoice']['receipt_number'] ?? '', $l['sales_invoice']['converted_at'] ?? '',
+                    collect($l['sales_invoice']['payments'] ?? [])->map(fn ($p) => $p['name'] . ' ' . $p['amount'])->implode('; '),
+                    $l['void']['voided_at'] ?? '', $l['void']['requested_by'] ?? '', $l['void']['approved_by'] ?? '', $l['void']['reason'] ?? '', $l['machine']['name']]);
+            }
+            rewind($out); $csv = stream_get_contents($out); fclose($out);
+            return response($csv, 200, ['Content-Type' => 'text/csv', 'Content-Disposition' => 'attachment; filename="charge-log-branch' . $branchId . '.csv"']);
+        }
+        return view('company.reports.chargeLog', compact('company', 'branches', 'branchId', 'dateText', 'status', 'lines', 'missing'));
+    }
+
+    // CL-078: every sales invoice of a branch - valid or voided (when, requested by, approved by, reason), from a charge or not,
+    // and any SI numbers missing in each machine's series. Same lines the ERP gets from /api/erp/v1/sales-invoices; ?csv=1 downloads.
+    public function siLogReport(Request $request)
+    {
+        $company = $request->attributes->get('company');
+        $branches = $company->activeBranches;
+        $branchId = (int) $request->query('branch_id', $branches->first()->id);
+        abort_if(!$branches->pluck('id')->contains($branchId), 404);
+        $dateText = $request->query('date_range', Carbon::now()->subDays(6)->format('m/d/Y') . ' - ' . Carbon::now()->format('m/d/Y'));
+        try {
+            [$s, $e] = array_map('trim', explode(' - ', $dateText));
+            $startDate = Carbon::parse($s)->format('Y-m-d 00:00:00'); $endDate = Carbon::parse($e)->format('Y-m-d 23:59:59');
+        } catch (\Throwable $t) {
+            $startDate = Carbon::now()->subDays(6)->format('Y-m-d 00:00:00'); $endDate = Carbon::now()->format('Y-m-d 23:59:59');
+        }
+        $status = $request->query('status', '');
+        $q = DB::connection('transactional_db')->table('transactions')->where('branch_id', $branchId)
+            ->whereNotNull('receipt_number')->where('receipt_number', '!=', '')->whereBetween('completed_at', [$startDate, $endDate]);
+        if ($status === 'voided') $q->where('is_void', 1);
+        if ($status === 'valid') $q->where('is_void', 0);
+        if ($status === 'from_charge') $q->where('is_account_receivable', 1);
+        $rows = $q->orderByDesc('completed_at')->orderByDesc('id')->limit(5000)->get();
+        $lines = collect(\App\Support\SalesInvoiceLog::lines($rows));
+        $missing = \App\Support\SalesInvoiceLog::missingNumbers($branchId);
+        $machineNames = DB::table('pos_machines')->where('branch_id', $branchId)->pluck('name', 'id');
+
+        if ($request->boolean('csv')) {
+            $out = fopen('php://temp', 'w+');
+            fputcsv($out, ['SI No.', 'Date', 'Machine', 'Cashier', 'Customer', 'Charge No.', 'Charge customer', 'Gross', 'Discount', 'Amount (VAT incl.)', 'VAT', 'Returned', 'Paid by', 'Change', 'Status', 'Voided', 'Void requested by', 'Void approved by', 'Void reason']);
+            foreach ($lines as $l) {
+                fputcsv($out, [$l['si_number'], $l['invoiced_at'], $l['machine']['name'], $l['cashier_name'], $l['customer_name'],
+                    $l['from_charge']['charge_no_text'] ?? '', $l['from_charge']['charge_account']['name'] ?? '',
+                    $l['gross_sales'], $l['discount'], $l['net_sales'], $l['vat_amount'], $l['returned_amount'],
+                    collect($l['payments'])->map(fn ($p) => $p['name'] . ' ' . $p['amount'])->implode('; '), $l['change'], $l['status'],
+                    $l['void']['voided_at'] ?? '', $l['void']['requested_by'] ?? '', $l['void']['approved_by'] ?? '', $l['void']['reason'] ?? '']);
+            }
+            rewind($out); $csv = stream_get_contents($out); fclose($out);
+            return response($csv, 200, ['Content-Type' => 'text/csv', 'Content-Disposition' => 'attachment; filename="si-log-branch' . $branchId . '.csv"']);
+        }
+        return view('company.reports.siLog', compact('company', 'branches', 'branchId', 'dateText', 'status', 'lines', 'missing', 'machineNames'));
+    }
+
+    // CL-085: Revenue report (management, not BIR) - per day / month / year, per branch and all branches:
+    // sales (VAT incl.), VAT, sales without VAT, cost, gross profit (sales without VAT - cost), GP % on cost, and money kept per payment type.
+    // A sale counts when paid (unpaid charges left out, a paid charge counts on its payment date); voided sales left out;
+    // cost = each sold line's cost x qty at the time of sale (returned lines take their cost back; bundle parts not counted twice).
+    // Company admins only (profit figures).
+    public function revenueReport(Request $request)
+    {
+        abort_if(!\App\Support\ChargeBalance::isAdmin(auth()->user()), 403, 'Only company admins can see the revenue report.');
+        $company = $request->attributes->get('company');
+        $branches = $company->activeBranches;
+        $branchId = $request->filled('branch_id') ? (int) $request->query('branch_id') : 0; // 0 = all branches
+        abort_if($branchId && !$branches->pluck('id')->contains($branchId), 404);
+        $group = in_array($request->query('group'), ['day', 'month', 'year'], true) ? $request->query('group') : 'day';
+        $dateText = $request->query('date_range', Carbon::now()->startOfMonth()->format('m/d/Y') . ' - ' . Carbon::now()->format('m/d/Y'));
+        try {
+            [$s, $e] = array_map('trim', explode(' - ', $dateText));
+            $startDate = Carbon::parse($s)->format('Y-m-d 00:00:00'); $endDate = Carbon::parse($e)->format('Y-m-d 23:59:59');
+        } catch (\Throwable $t) {
+            $startDate = Carbon::now()->startOfMonth()->format('Y-m-d 00:00:00'); $endDate = Carbon::now()->format('Y-m-d 23:59:59');
+        }
+        $fmt = ['day' => '%Y-%m-%d', 'month' => '%Y-%m', 'year' => '%Y'][$group];
+        $ids = $branchId ? [$branchId] : $branches->pluck('id')->all();
+        $db = DB::connection('transactional_db');
+        $sales = fn () => $db->table('transactions as t')->whereIn('t.branch_id', $ids)->where('t.is_complete', 1)->where('t.is_void', 0)
+            ->whereRaw('NOT (t.is_account_receivable = 1 AND t.is_account_receivable_redeem = 0)')
+            ->whereBetween('t.completed_at', [$startDate, $endDate]);
+        $per = DB::raw("DATE_FORMAT(t.completed_at, '$fmt') as period");
+        $rows = $sales()->groupBy('period', 't.branch_id')->select($per, 't.branch_id', DB::raw('COUNT(*) n'), DB::raw('SUM(t.net_sales) sales'),
+            DB::raw('SUM(t.vat_amount) vat'), DB::raw('SUM(t.change) chg'))->get()->keyBy(fn ($r) => $r->period . '|' . $r->branch_id);
+        $cost = $sales()->join('orders as o', function ($j) {
+                $j->on('o.branch_id', '=', 't.branch_id')->on('o.pos_machine_id', '=', 't.pos_machine_id')->on('o.transaction_id', '=', 't.transaction_id');
+            })->where('o.is_void', 0)->where('o.is_back_out', 0)->where('o.bundle_order_id', 0)
+            ->groupBy('period', 't.branch_id')->select($per, 't.branch_id', DB::raw('SUM(o.cost * o.qty) cost'))->get()
+            ->keyBy(fn ($r) => $r->period . '|' . $r->branch_id);
+        $payLines = $db->table('payments')->where('is_void', 0)->where('is_account_receivable', 0)->whereIn('branch_id', $ids)
+            ->groupBy('branch_id', 'pos_machine_id', 'transaction_id', 'payment_id', 'payment_type_name')   // a line saved twice counts once
+            ->select('branch_id', 'pos_machine_id', 'transaction_id', 'payment_type_name', DB::raw('MAX(amount) amount'));
+        $pays = $sales()->joinSub($payLines, 'p', function ($j) {
+                $j->on('p.branch_id', '=', 't.branch_id')->on('p.pos_machine_id', '=', 't.pos_machine_id')->on('p.transaction_id', '=', 't.transaction_id');
+            })->groupBy('period', 't.branch_id', 'p.payment_type_name')->select($per, 't.branch_id', 'p.payment_type_name', DB::raw('SUM(p.amount) amount'))->get();
+        $types = $pays->pluck('payment_type_name')->unique()->sortBy(fn ($n) => $n === 'Cash' ? '0' : $n)->values()->all();
+        $names = $branches->pluck('name', 'id');
+        $line = function ($label, $branch, $n, $sales, $vat, $cost, $pay) use ($types) {
+            // CL-085b (Hernando): item costs are recorded INCLUDING the supplier's VAT, which is credited -> compare like with like
+            $ex = $sales - $vat; $costEx = $cost / 1.12; $gp = $ex - $costEx;
+            return ['period' => $label, 'branch' => $branch, 'count' => $n, 'sales' => $sales, 'vat' => $vat, 'sales_ex_vat' => $ex, 'cost' => $cost,
+                'cost_ex_vat' => $costEx, 'gross_profit' => $gp, 'gp_pct_cost' => $costEx > 0 ? round($gp / $costEx * 100, 2) : null,
+                'payments' => array_map(fn ($t) => $pay[$t] ?? 0.0, array_combine($types, $types))];
+        };
+        $out = []; $grand = ['n' => 0, 'sales' => 0, 'vat' => 0, 'cost' => 0, 'pay' => []];
+        foreach ($rows->groupBy('period')->sortKeys() as $period => $list) {
+            $tot = ['n' => 0, 'sales' => 0, 'vat' => 0, 'cost' => 0, 'pay' => []];
+            foreach ($list->sortBy(fn ($r) => $names[$r->branch_id] ?? '') as $r) {
+                $k = $period . '|' . $r->branch_id;
+                $pay = [];
+                foreach ($pays->where('period', $period)->where('branch_id', $r->branch_id) as $p) $pay[$p->payment_type_name] = (float) $p->amount;
+                if (isset($pay['Cash'])) $pay['Cash'] -= (float) $r->chg;   // cash kept = handed over - change
+                $c = (float) ($cost[$k]->cost ?? 0);
+                if (!$branchId) $out[] = $line($period, $names[$r->branch_id] ?? ('#' . $r->branch_id), (int) $r->n, (float) $r->sales, (float) $r->vat, $c, $pay) + ['kind' => 'branch'];
+                $tot['n'] += $r->n; $tot['sales'] += $r->sales; $tot['vat'] += $r->vat; $tot['cost'] += $c;
+                foreach ($pay as $t => $v) $tot['pay'][$t] = ($tot['pay'][$t] ?? 0) + $v;
+            }
+            $out[] = $line($period, $branchId ? ($names[$branchId] ?? '') : 'All branches', $tot['n'], $tot['sales'], $tot['vat'], $tot['cost'], $tot['pay']) + ['kind' => 'period'];
+            foreach (['n', 'sales', 'vat', 'cost'] as $f) $grand[$f] += $tot[$f];
+            foreach ($tot['pay'] as $t => $v) $grand['pay'][$t] = ($grand['pay'][$t] ?? 0) + $v;
+        }
+        $total = $line('Total', $branchId ? ($names[$branchId] ?? '') : 'All branches', $grand['n'], $grand['sales'], $grand['vat'], $grand['cost'], $grand['pay']);
+
+        if ($request->boolean('csv')) {
+            $f = fopen('php://temp', 'w+');
+            fputcsv($f, array_merge(['Period', 'Branch', 'No. of sales', 'Sales (VAT incl.)', 'VAT', 'Sales without VAT', 'Cost (VAT incl.)', 'Cost without VAT', 'Gross profit', 'GP % on cost'], array_map(fn ($t) => $t . ' (kept)', $types)));
+            foreach (array_merge($out, [$total]) as $l) {
+                fputcsv($f, array_merge([$l['period'], $l['branch'], $l['count']], array_map(fn ($v) => round($v, 2), [$l['sales'], $l['vat'], $l['sales_ex_vat'], $l['cost'], $l['cost_ex_vat'], $l['gross_profit']]),
+                    [$l['gp_pct_cost'] ?? ''], array_map(fn ($v) => round($v, 2), array_values($l['payments']))));
+            }
+            rewind($f); $csv = stream_get_contents($f); fclose($f);
+            return response($csv, 200, ['Content-Type' => 'text/csv', 'Content-Disposition' => 'attachment; filename="revenue-' . $group . '-' . substr($startDate, 0, 10) . '-to-' . substr($endDate, 0, 10) . '.csv"']);
+        }
+        return view('company.reports.revenue', compact('company', 'branches', 'branchId', 'group', 'dateText', 'types', 'out', 'total'));
+    }
+
+    // CL-091: receivings approved in the ERP and booked into POS stock; same data the ERP reads back from /receivings
+    public function erpReceivingsReport(Request $request)
+    {
+        $company = $request->attributes->get('company');
+        $branches = $company->activeBranches;
+        $branchId = (int) $request->query('branch_id', $branches->first()->id);
+        abort_if(!$branches->pluck('id')->contains($branchId), 404);
+        $dateText = $request->query('date_range', Carbon::now()->subDays(29)->format('m/d/Y') . ' - ' . Carbon::now()->format('m/d/Y'));
+        try {
+            [$s, $e] = array_map('trim', explode(' - ', $dateText));
+            $startDate = Carbon::parse($s)->format('Y-m-d 00:00:00'); $endDate = Carbon::parse($e)->format('Y-m-d 23:59:59');
+        } catch (\Throwable $t) {
+            $startDate = Carbon::now()->subDays(29)->format('Y-m-d 00:00:00'); $endDate = Carbon::now()->format('Y-m-d 23:59:59');
+        }
+        $receivings = DB::table('erp_receivings')->where('company_id', $company->id)->where('branch_id', $branchId)
+            ->whereBetween('created_at', [$startDate, $endDate])->orderByDesc('id')->get();
+        $lines = DB::table('erp_receiving_items as i')->join('products as p', 'p.id', '=', 'i.product_id')
+            ->leftJoin('unit_of_measurements as u', 'u.id', '=', 'i.uom_id')
+            ->whereIn('i.erp_receiving_id', $receivings->pluck('id'))->orderBy('i.line')
+            ->get(['i.*', 'p.code', 'p.name', 'u.name as uom'])->groupBy('erp_receiving_id');
+        if ($request->boolean('csv')) {
+            $f = fopen('php://temp', 'w+');
+            fputcsv($f, ['RR No.', 'ERP reference', 'Booked', 'Supplier', 'Supplier invoice', 'Approved by', 'Line', 'Code', 'Item', 'Qty', 'Unit', 'Unit cost', 'Result', 'Old branch cost', 'New branch cost', 'Prices raised']);
+            foreach ($receivings as $r) foreach ($lines[$r->id] ?? [] as $l) {
+                fputcsv($f, [$r->rr_number, $r->erp_reference, $r->created_at, $r->supplier_name, $r->supplier_invoice, $r->approved_by, $l->line, $l->code, $l->name, $l->qty, $l->uom, $l->unit_cost, $l->result, $l->old_branch_cost, $l->new_branch_cost, $l->prices_raised ? 'yes' : 'no']);
+            }
+            rewind($f); $csv = stream_get_contents($f); fclose($f);
+            return response($csv, 200, ['Content-Type' => 'text/csv', 'Content-Disposition' => 'attachment; filename="erp-receivings-branch' . $branchId . '.csv"']);
+        }
+        return view('company.reports.erpReceivings', compact('company', 'branches', 'branchId', 'dateText', 'receivings', 'lines'));
+    }
+
     public function zReadingReport(Request $request)
     {
         $company = $request->attributes->get('company');
 
         $branches = $company->activeBranches;
 
-        $branchId = $request->query('branch_id', $branches->first()->id);
+        $branchId = (int) $request->query('branch_id', $branches->first()->id); // CL-080
 
         $dateParam = $request->input('date_range', null);
 
@@ -612,7 +863,7 @@ class ReportController extends Controller
             ->get();
 
         $endOfDays = EndOfDay::where('branch_id', $branchId)
-            ->whereBetween('treg', [$startDate, $endDate])
+            ->whereRaw('COALESCE(generated_date, treg) BETWEEN ? AND ?', [$startDate, $endDate]) // CL-038: business date
             ->orderBy('reading_number')
             ->get();
 
@@ -628,7 +879,7 @@ class ReportController extends Controller
         $company = $request->attributes->get('company');
         $branches = $company->activeBranches;
 
-        $branchId = $request->input('branch_id', $branches->first()->id);
+        $branchId = (int) $request->input('branch_id', $branches->first()->id); // CL-080
 
         $dateParam = $request->input('date_range', null);
 
@@ -646,7 +897,7 @@ class ReportController extends Controller
             ->orderBy('id')
             ->get();
 
-        $filterDiscountTypes = $request->input('discount_types', [$discountTypes->first()->id]);
+        $filterDiscountTypes = $request->input('discount_types', $discountTypes->isNotEmpty() ? [$discountTypes->first()->id] : []); // CL-034: no crash when no discount types exist yet
 
         if ($request->isMethod('post') && !$request->input('search')) {
             $branch = Branch::find($branchId);
@@ -673,10 +924,11 @@ class ReportController extends Controller
                 $join->on('transactions.pos_machine_id', '=', 'discounts.pos_machine_id');
             })
             ->join('isync.pos_machines', 'transactions.pos_machine_id', '=', 'pos_machines.id')
-            ->whereBetween('discounts.treg', [$startDate, $endDate])
+            ->whereRaw('COALESCE(transactions.completed_at, transactions.treg) BETWEEN ? AND ?', [$startDate, $endDate]) // CL-065: day the sale was paid
             ->where('discounts.is_void', false)
             ->where('transactions.is_void', false)
             ->where('transactions.is_complete', true)
+            ->whereRaw('NOT (transactions.is_account_receivable = 1 AND transactions.is_account_receivable_redeem = 0)') // CL-062: unpaid charge is not a sale until paid
             ->whereIn('discounts.discount_type_id', $filterDiscountTypes)
             ->where('discounts.branch_id', $branchId)
             ->get();
@@ -696,7 +948,7 @@ class ReportController extends Controller
         $company = $request->attributes->get('company');
         $branches = $company->activeBranches;
 
-        $branchId = $request->input('branch_id', $branches->first()->id);
+        $branchId = (int) $request->input('branch_id', $branches->first()->id); // CL-080
 
         $dateParam = $request->input('date_range', null);
 
@@ -714,38 +966,7 @@ class ReportController extends Controller
             return Excel::download(new ItemSalesReportExport($branchId, $startDate, $endDate), "$branch->name - Item Sales Report - $startDate - $endDate.xlsx");
         }
 
-        $query = "SELECT
-                    $transactionalDbName.orders.product_id,
-                    products.name AS `product_name`,
-                    products.sku,
-                    products.cost,
-                    products.srp,
-                    departments.name AS `department`,
-                    SUM($transactionalDbName.orders.gross) AS gross,
-                    SUM($transactionalDbName.orders.qty) AS qty,
-                    SUM($transactionalDbName.discount_details.discount_amount) AS `discount`,
-                    SUM($transactionalDbName.orders.total) AS `net`
-                FROM $transactionalDbName.transactions
-                INNER JOIN $transactionalDbName.orders ON transactions.transaction_id = orders.transaction_id
-                    AND transactions.branch_id = orders.branch_id
-                    AND transactions.pos_machine_id = orders.pos_machine_id
-                    AND orders.is_void = FALSE
-                    AND orders.is_completed = TRUE
-                    AND orders.is_back_out = FALSE
-                    AND orders.is_return = FALSE
-                LEFT JOIN $transactionalDbName.discount_details ON orders.order_id = discount_details.order_id
-                    AND orders.branch_id = discount_details.branch_id
-                    AND orders.pos_machine_id = discount_details.pos_machine_id
-                INNER JOIN isync.products ON orders.product_id = products.id
-                INNER JOIN isync.departments on products.department_id = departments.id
-                WHERE transactions.is_complete = TRUE
-                    AND transactions.branch_id = $branchId
-                    AND transactions.is_void = FALSE
-                    AND transactions.is_back_out = FALSE
-                    AND transactions.treg BETWEEN '$startDate' AND '$endDate'
-                GROUP BY orders.product_id";
-
-        $itemSales = DB::select($query);
+        $itemSales = \App\Support\ItemSales::rows((int) $branchId, $startDate, $endDate); // CL-056: shared, corrected query
 
         // Convert the array of objects into a collection
         $itemSales = collect($itemSales);
@@ -764,8 +985,8 @@ class ReportController extends Controller
         $company = $request->attributes->get('company');
         $branches = $company->activeBranches;
 
-        $branchId = $request->input('branch_id', $branches->first()->id);
-        $productId = $request->query('product_id', null);
+        $branchId = (int) $request->input('branch_id', $branches->first()->id); // CL-080
+        $productId = $request->filled('product_id') ? (int) $request->query('product_id') : null; // CL-080
 
         $dateParam = $request->input('date_range', null);
 
@@ -1039,7 +1260,7 @@ class ReportController extends Controller
 
         $branches = $company->activeBranches;
 
-        $branchId = $request->query('branch_id', $branches->first()->id);
+        $branchId = (int) $request->query('branch_id', $branches->first()->id); // CL-080
 
         $dateParam = $request->input('date_range', null);
 
@@ -1079,7 +1300,7 @@ class ReportController extends Controller
     {
         $company = $request->attributes->get('company');
         $branches = $company->activeBranches;
-        $branchId = $request->query('branch_id', $branches->first()->id);
+        $branchId = (int) $request->query('branch_id', $branches->first()->id); // CL-080
         $dateParam = $request->input('date_range', null);
 
         $startDate = Carbon::now()->format('Y-m-d 00:00:00');
@@ -1096,7 +1317,7 @@ class ReportController extends Controller
             return Excel::download(new BirSeniorSalesReportExport($branchId, $startDate, $endDate), "$branch->name - Senior Citizen Sales Book Report - $startDate - $endDate.xlsx");
         }
 
-        $discounts = Discount::where('discount_type_id', 4)
+        $discounts = Discount::whereIn('discount_type_id', \App\Support\DiscountBook::typeIds('senior', $company->id)) // CL-087: was fixed type 4
             ->where('branch_id', $branchId)
             ->where('is_void', false)
             ->whereBetween('treg', [$startDate, $endDate])
@@ -1121,7 +1342,7 @@ class ReportController extends Controller
     {
         $company = $request->attributes->get('company');
         $branches = $company->activeBranches;
-        $branchId = $request->query('branch_id', $branches->first()->id);
+        $branchId = (int) $request->query('branch_id', $branches->first()->id); // CL-080
         $dateParam = $request->input('date_range', null);
 
         $startDate = Carbon::now()->format('Y-m-d 00:00:00');
@@ -1138,7 +1359,7 @@ class ReportController extends Controller
             return Excel::download(new BirPwdSalesReportExport($branchId, $startDate, $endDate), "$branch->name - Persons with Disability Sales Book Report - $startDate - $endDate.xlsx");
         }
 
-        $discounts = Discount::where('discount_type_id', 5)
+        $discounts = Discount::whereIn('discount_type_id', \App\Support\DiscountBook::typeIds('pwd', $company->id)) // CL-087: was fixed type 5
             ->where('branch_id', $branchId)
             ->where('is_void', false)
             ->whereBetween('treg', [$startDate, $endDate])
@@ -1163,7 +1384,7 @@ class ReportController extends Controller
     {
         $company = $request->attributes->get('company');
         $branches = $company->activeBranches;
-        $branchId = $request->query('branch_id', $branches->first()->id);
+        $branchId = (int) $request->query('branch_id', $branches->first()->id); // CL-080
         $dateParam = $request->input('date_range', null);
 
         $startDate = Carbon::now()->format('Y-m-d 00:00:00');
@@ -1180,7 +1401,7 @@ class ReportController extends Controller
             return Excel::download(new BirNaacSalesReportExport($branchId, $startDate, $endDate), "$branch->name - NAAC Sales Book Report - $startDate - $endDate.xlsx");
         }
 
-        $discounts = Discount::where('discount_type_id', 29)
+        $discounts = Discount::whereIn('discount_type_id', \App\Support\DiscountBook::typeIds('naac', $company->id)) // CL-087: was fixed type 29
             ->where('branch_id', $branchId)
             ->where('is_void', false)
             ->whereBetween('treg', [$startDate, $endDate])
@@ -1207,7 +1428,7 @@ class ReportController extends Controller
 
         $company = $request->attributes->get('company');
         $branches = $company->activeBranches;
-        $branchId = $request->query('branch_id', $branches->first()->id);
+        $branchId = (int) $request->query('branch_id', $branches->first()->id); // CL-080
         $dateParam = $request->input('date_range', null);
 
         $startDate = Carbon::now()->format('Y-m-d 00:00:00');
@@ -1224,7 +1445,7 @@ class ReportController extends Controller
             return Excel::download(new BirSoloParentSalesReportExport($branchId, $startDate, $endDate), "$branch->name - Solo Parent Sales Book Report - $startDate - $endDate.xlsx");
         }
 
-        $discounts = Discount::where('discount_type_id', $discountTypeId)
+        $discounts = Discount::whereIn('discount_type_id', \App\Support\DiscountBook::typeIds('solo_parent', $company->id)) // CL-087: was fixed type 11
             ->where('branch_id', $branchId)
             ->where('is_void', false)
             ->whereBetween('treg', [$startDate, $endDate])
@@ -1250,7 +1471,7 @@ class ReportController extends Controller
         $company = $request->attributes->get('company');
         $branches = $company->activeBranches;
         
-        $branchId = $request->query('branch_id', $branches->first()->id);
+        $branchId = (int) $request->query('branch_id', $branches->first()->id); // CL-080
 
         $dateParam = $request->input('date_range', null);
 
@@ -1288,11 +1509,11 @@ class ReportController extends Controller
                 AND orders.is_back_out = FALSE
             INNER JOIN isync.products ON orders.product_id = products.id
             INNER JOIN isync.categories ON products.category_id = categories.id
-            WHERE transactions.is_complete = TRUE
+            WHERE transactions.is_complete = TRUE AND NOT (transactions.is_account_receivable = 1 AND transactions.is_account_receivable_redeem = 0) /* CL-062: unpaid charge not a sale */
                 AND transactions.branch_id = $branchId
                 AND transactions.is_void = FALSE
                 AND transactions.is_back_out = FALSE
-                AND transactions.treg BETWEEN '$startDate' AND '$endDate'
+                AND COALESCE(transactions.completed_at, transactions.treg) BETWEEN /* CL-065 */ '$startDate' AND '$endDate'
             GROUP BY isync.categories.name
             ORDER BY regular_sales DESC
         ";
@@ -1331,7 +1552,7 @@ class ReportController extends Controller
         $company = $request->attributes->get('company');
         $branches = $company->activeBranches;
         
-        $branchId = $request->query('branch_id', $branches->first()->id);
+        $branchId = (int) $request->query('branch_id', $branches->first()->id); // CL-080
 
         $dateParam = $request->input('date_range', null);
 
@@ -1370,11 +1591,11 @@ class ReportController extends Controller
                 AND orders.is_back_out = FALSE
             INNER JOIN isync.products ON orders.product_id = products.id
             INNER JOIN isync.departments ON products.department_id = departments.id
-            WHERE transactions.is_complete = TRUE
+            WHERE transactions.is_complete = TRUE AND NOT (transactions.is_account_receivable = 1 AND transactions.is_account_receivable_redeem = 0) /* CL-062: unpaid charge not a sale */
                 AND transactions.branch_id = $branchId
                 AND transactions.is_void = FALSE
                 AND transactions.is_back_out = FALSE
-                AND transactions.treg BETWEEN '$startDate' AND '$endDate'
+                AND COALESCE(transactions.completed_at, transactions.treg) BETWEEN /* CL-065 */ '$startDate' AND '$endDate'
             GROUP BY isync.departments.name
             ORDER BY gross_sales DESC
         ";
@@ -1415,7 +1636,7 @@ class ReportController extends Controller
         $company = $request->attributes->get('company');
         $branches = $company->activeBranches;
         
-        $branchId = $request->query('branch_id', $branches->first()->id);
+        $branchId = (int) $request->query('branch_id', $branches->first()->id); // CL-080
 
         $dateParam = $request->input('date_range', null);
 
@@ -1453,11 +1674,11 @@ class ReportController extends Controller
                 AND orders.is_back_out = FALSE
                 AND orders.qty < 0  -- This is the key filter for returns
             INNER JOIN isync.products ON orders.product_id = products.id
-            WHERE transactions.is_complete = TRUE
+            WHERE transactions.is_complete = TRUE AND NOT (transactions.is_account_receivable = 1 AND transactions.is_account_receivable_redeem = 0) /* CL-062: unpaid charge not a sale */
                 AND transactions.branch_id = $branchId
                 AND transactions.is_void = FALSE
                 AND transactions.is_back_out = FALSE
-                AND transactions.treg BETWEEN '$startDate' AND '$endDate'
+                AND COALESCE(transactions.completed_at, transactions.treg) BETWEEN /* CL-065 */ '$startDate' AND '$endDate'
             GROUP BY isync.products.name, transactional_db.transactions.pos_machine_id
             ORDER BY total_amount DESC
         ";
@@ -1488,7 +1709,7 @@ class ReportController extends Controller
         $company = $request->attributes->get('company');
         $branches = $company->activeBranches;
         
-        $branchId = $request->query('branch_id', $branches->first()->id);
+        $branchId = (int) $request->query('branch_id', $branches->first()->id); // CL-080
 
         $dateParam = $request->input('date_range', null);
 
@@ -1524,14 +1745,14 @@ class ReportController extends Controller
                 AND orders.is_void = FALSE
                 AND orders.is_completed = TRUE
                 AND orders.is_back_out = FALSE
-                AND orders.qty > 0  -- Exclude returns
+                /* CL-082: returns now deducted, same as the category and department reports (was: AND orders.qty > 0) */
             INNER JOIN isync.products ON orders.product_id = products.id
             INNER JOIN isync.subcategories ON products.subcategory_id = subcategories.id
-            WHERE transactions.is_complete = TRUE
+            WHERE transactions.is_complete = TRUE AND NOT (transactions.is_account_receivable = 1 AND transactions.is_account_receivable_redeem = 0) /* CL-062: unpaid charge not a sale */
                 AND transactions.branch_id = $branchId
                 AND transactions.is_void = FALSE
                 AND transactions.is_back_out = FALSE
-                AND transactions.treg BETWEEN '$startDate' AND '$endDate'
+                AND COALESCE(transactions.completed_at, transactions.treg) BETWEEN /* CL-065 */ '$startDate' AND '$endDate'
             GROUP BY isync.subcategories.name
             ORDER BY regular_sales DESC
         ";
@@ -1570,7 +1791,7 @@ class ReportController extends Controller
         $company = $request->attributes->get('company');
         $branches = $company->activeBranches;
         
-        $branchId = $request->query('branch_id', $branches->first()->id);
+        $branchId = (int) $request->query('branch_id', $branches->first()->id); // CL-080
 
         $dateParam = $request->input('date_range', null);
 
@@ -1595,16 +1816,16 @@ class ReportController extends Controller
         // Get hourly sales data for the view using raw SQL
         $hourlySalesQuery = "
             SELECT 
-                DATE(transactions.treg) as sale_date,
-                HOUR(transactions.treg) as sale_hour,
+                DATE(COALESCE(transactions.completed_at, transactions.treg)) as sale_date,
+                HOUR(COALESCE(transactions.completed_at, transactions.treg)) as sale_hour,
                 SUM(transactions.gross_sales) as total_sales
             FROM transactional_db.transactions
-            WHERE transactions.is_complete = TRUE
+            WHERE transactions.is_complete = TRUE AND NOT (transactions.is_account_receivable = 1 AND transactions.is_account_receivable_redeem = 0) /* CL-062: unpaid charge not a sale */
                 AND transactions.branch_id = $branchId
                 AND transactions.is_void = FALSE
                 AND transactions.is_back_out = FALSE
-                AND transactions.treg BETWEEN '$startDate 00:00:00' AND '$endDate 23:59:59'
-            GROUP BY DATE(transactions.treg), HOUR(transactions.treg)
+                AND COALESCE(transactions.completed_at, transactions.treg) BETWEEN '$startDate 00:00:00' AND '$endDate 23:59:59'
+            GROUP BY DATE(COALESCE(transactions.completed_at, transactions.treg)), HOUR(COALESCE(transactions.completed_at, transactions.treg))
             ORDER BY sale_date, sale_hour
         ";
 
@@ -1658,7 +1879,7 @@ class ReportController extends Controller
         $company = $request->attributes->get('company');
         $branches = $company->activeBranches;
         
-        $branchId = $request->query('branch_id', $branches->first()->id);
+        $branchId = (int) $request->query('branch_id', $branches->first()->id); // CL-080
         $branch = Branch::find($branchId);
         $branchName = $branch->name;
 
@@ -1683,16 +1904,16 @@ class ReportController extends Controller
         // Get hourly sales data
         $hourlySalesQuery = "
             SELECT 
-                DATE(transactions.treg) as sale_date,
-                HOUR(transactions.treg) as sale_hour,
+                DATE(COALESCE(transactions.completed_at, transactions.treg)) as sale_date,
+                HOUR(COALESCE(transactions.completed_at, transactions.treg)) as sale_hour,
                 SUM(transactions.gross_sales) as total_sales
             FROM transactional_db.transactions
-            WHERE transactions.is_complete = TRUE
+            WHERE transactions.is_complete = TRUE AND NOT (transactions.is_account_receivable = 1 AND transactions.is_account_receivable_redeem = 0) /* CL-062: unpaid charge not a sale */
                 AND transactions.branch_id = $branchId
                 AND transactions.is_void = FALSE
                 AND transactions.is_back_out = FALSE
-                AND transactions.treg BETWEEN '$startDate 00:00:00' AND '$endDate 23:59:59'
-            GROUP BY DATE(transactions.treg), HOUR(transactions.treg)
+                AND COALESCE(transactions.completed_at, transactions.treg) BETWEEN '$startDate 00:00:00' AND '$endDate 23:59:59'
+            GROUP BY DATE(COALESCE(transactions.completed_at, transactions.treg)), HOUR(COALESCE(transactions.completed_at, transactions.treg))
             ORDER BY sale_date, sale_hour
         ";
 
@@ -1701,7 +1922,7 @@ class ReportController extends Controller
         // Get daily summary data
         $daySummaryQuery = "
             SELECT 
-                DATE(t.treg) as sale_date,
+                DATE(COALESCE(t.completed_at, t.treg)) as sale_date,
                 COUNT(*) as transactions,
                 SUM(t.gross_sales) as gross_sales,
                 SUM(t.net_sales) as net_sales,
@@ -1709,11 +1930,11 @@ class ReportController extends Controller
                 SUM(t.vatable_sales) as vat_sales,
                 SUM(t.vat_exempt_sales) as vat_exempt_sales,
                 SUM(t.vat_amount) as vat_amount,
-                SUM(CASE WHEN p.payment_type_name = 'cash' THEN p.amount ELSE 0 END) as cash_sales,
-                SUM(CASE WHEN p.payment_type_name = 'card' THEN p.amount ELSE 0 END) as card_sales,
-                SUM(CASE WHEN p.payment_type_name = 'mobile' THEN p.amount ELSE 0 END) as mobile_sales,
-                SUM(CASE WHEN p.payment_type_name = 'ar' THEN p.amount ELSE 0 END) as ar_sales,
-                SUM(CASE WHEN p.payment_type_name = 'online' THEN p.amount ELSE 0 END) as online_sales,
+                SUM(COALESCE(p.cash, 0) - LEAST(COALESCE(t.`change`, 0), COALESCE(p.cash, 0))) as cash_sales /* cash kept: handed over minus change */,
+                SUM(COALESCE(p.card, 0)) as card_sales,
+                SUM(COALESCE(p.mobile, 0)) as mobile_sales,
+                0 as ar_sales /* charges show under the way they were paid (unpaid charges are not sales, CL-062) */,
+                SUM(COALESCE(p.online, 0)) as online_sales /* bank transfer and other non-cash */,
                 SUM(t.total_unit_cost) as unit_cost,
                 SUM(t.service_charge) as service_charge,
                 SUM(t.net_sales - t.total_unit_cost) as gross_profit,
@@ -1722,13 +1943,25 @@ class ReportController extends Controller
                     ELSE 0
                 END as gross_profit_percentage
             FROM transactional_db.transactions t
-            LEFT JOIN transactional_db.payments p ON p.transaction_id = t.id
-            WHERE t.is_complete = TRUE
+            LEFT JOIN ( /* CL-064: payments per sale, each line once, no voided lines (was joined on the wrong key and repeated
+                           the sale's totals once per payment line) */
+                SELECT branch_id, pos_machine_id, transaction_id,
+                    SUM(CASE WHEN is_account_receivable = 0 AND LOWER(TRIM(payment_type_name)) = 'cash' THEN amount ELSE 0 END) AS cash,
+                    SUM(CASE WHEN is_account_receivable = 0 AND LOWER(payment_type_name) LIKE '%card%' THEN amount ELSE 0 END) AS card,
+                    SUM(CASE WHEN is_account_receivable = 0 AND (LOWER(payment_type_name) LIKE '%gcash%' OR LOWER(payment_type_name) LIKE '%maya%') THEN amount ELSE 0 END) AS mobile,
+                    SUM(CASE WHEN is_account_receivable = 0 AND LOWER(TRIM(payment_type_name)) <> 'cash' AND LOWER(payment_type_name) NOT LIKE '%card%'
+                             AND LOWER(payment_type_name) NOT LIKE '%gcash%' AND LOWER(payment_type_name) NOT LIKE '%maya%' THEN amount ELSE 0 END) AS online
+                FROM (SELECT branch_id, pos_machine_id, transaction_id, payment_id, MAX(payment_type_name) AS payment_type_name,
+                             MAX(is_account_receivable) AS is_account_receivable, MAX(amount) AS amount
+                      FROM transactional_db.payments WHERE is_void = 0 GROUP BY branch_id, pos_machine_id, transaction_id, payment_id) d
+                GROUP BY branch_id, pos_machine_id, transaction_id
+            ) p ON p.branch_id = t.branch_id AND p.pos_machine_id = t.pos_machine_id AND p.transaction_id = t.transaction_id
+            WHERE t.is_complete = TRUE AND NOT (t.is_account_receivable = 1 AND t.is_account_receivable_redeem = 0) /* CL-062: unpaid charge not a sale */
                 AND t.branch_id = $branchId
                 AND t.is_void = FALSE
                 AND t.is_back_out = FALSE
-                AND t.treg BETWEEN '$startDate 00:00:00' AND '$endDate 23:59:59'
-            GROUP BY DATE(t.treg)
+                AND COALESCE(t.completed_at, t.treg) BETWEEN '$startDate 00:00:00' AND '$endDate 23:59:59'
+            GROUP BY DATE(COALESCE(t.completed_at, t.treg))
             ORDER BY sale_date
         ";
         
@@ -1853,7 +2086,7 @@ class ReportController extends Controller
         $company = $request->attributes->get('company');
         $branches = $company->activeBranches;
         
-        $branchId = $request->query('branch_id', $branches->first()->id);
+        $branchId = (int) $request->query('branch_id', $branches->first()->id); // CL-080
 
         $dateParam = $request->input('date_range', null);
 
@@ -1878,16 +2111,16 @@ class ReportController extends Controller
         // Get hourly transaction data for the view using raw SQL
         $hourlyTransactionQuery = "
             SELECT 
-                DATE(transactions.treg) as transaction_date,
-                HOUR(transactions.treg) as transaction_hour,
+                DATE(COALESCE(transactions.completed_at, transactions.treg)) as transaction_date,
+                HOUR(COALESCE(transactions.completed_at, transactions.treg)) as transaction_hour,
                 COUNT(transactions.id) as transaction_count
             FROM transactional_db.transactions
-            WHERE transactions.is_complete = TRUE
+            WHERE transactions.is_complete = TRUE AND NOT (transactions.is_account_receivable = 1 AND transactions.is_account_receivable_redeem = 0) /* CL-062: unpaid charge not a sale */
                 AND transactions.branch_id = $branchId
                 AND transactions.is_void = FALSE
                 AND transactions.is_back_out = FALSE
-                AND transactions.treg BETWEEN '$startDate 00:00:00' AND '$endDate 23:59:59'
-            GROUP BY DATE(transactions.treg), HOUR(transactions.treg)
+                AND COALESCE(transactions.completed_at, transactions.treg) BETWEEN '$startDate 00:00:00' AND '$endDate 23:59:59'
+            GROUP BY DATE(COALESCE(transactions.completed_at, transactions.treg)), HOUR(COALESCE(transactions.completed_at, transactions.treg))
             ORDER BY transaction_date, transaction_hour
         ";
 
@@ -1941,7 +2174,7 @@ class ReportController extends Controller
         $company = $request->attributes->get('company');
         $branches = $company->activeBranches;
         
-        $branchId = $request->query('branch_id', $branches->first()->id);
+        $branchId = (int) $request->query('branch_id', $branches->first()->id); // CL-080
 
         $dateParam = $request->input('date_range', null);
 
@@ -2003,7 +2236,7 @@ class ReportController extends Controller
         $company = $request->attributes->get('company');
         $branches = $company->activeBranches;
 
-        $branchId = $request->input('branch_id', $branches->first()->id);
+        $branchId = (int) $request->input('branch_id', $branches->first()->id); // CL-080
         $branch = Branch::find($branchId);
 
         $dateParam = $request->input('date_range', null);
@@ -2174,10 +2407,10 @@ class ReportController extends Controller
                         AND orders.is_back_out = 0
                         AND orders.is_return = 0
                     WHERE transactions.branch_id = ?
-                        AND transactions.is_complete = 1
+                        AND transactions.is_complete = 1 AND NOT (transactions.is_account_receivable = 1 AND transactions.is_account_receivable_redeem = 0) /* CL-062: unpaid charge not a sale */
                         AND transactions.is_void = 0
                         AND transactions.is_back_out = 0
-                        AND transactions.treg BETWEEN ? AND ?
+                        AND COALESCE(transactions.completed_at, transactions.treg) BETWEEN ? AND ?
                     GROUP BY orders.product_id
                 ) AS orders_agg
                 LEFT JOIN {$mainDb}.products ON products.id = orders_agg.product_id
@@ -2195,7 +2428,7 @@ class ReportController extends Controller
         $company = $request->attributes->get('company');
         $branches = $company->activeBranches;
         
-        $branchId = $request->query('branch_id', $branches->first()->id);
+        $branchId = (int) $request->query('branch_id', $branches->first()->id); // CL-080
         $branch = Branch::find($branchId);
         $branchName = $branch->name;
 
@@ -2222,9 +2455,9 @@ class ReportController extends Controller
         // Get monthly sales data
         $monthlySalesQuery = "
             SELECT 
-                YEAR(t.treg) as year,
-                MONTH(t.treg) as month,
-                MAX(MONTHNAME(t.treg)) as month_name,
+                YEAR(COALESCE(t.completed_at, t.treg)) as year,
+                MONTH(COALESCE(t.completed_at, t.treg)) as month,
+                MAX(MONTHNAME(COALESCE(t.completed_at, t.treg))) as month_name,
                 COUNT(*) as transactions,
                 SUM(t.gross_sales) as gross_sales,
                 SUM(t.net_sales) as net_sales,
@@ -2232,11 +2465,11 @@ class ReportController extends Controller
                 SUM(t.vatable_sales) as vat_sales,
                 SUM(t.vat_exempt_sales) as vat_exempt_sales,
                 SUM(t.vat_amount) as vat_amount,
-                SUM(CASE WHEN p.payment_type_name = 'cash' THEN p.amount ELSE 0 END) as cash_sales,
-                SUM(CASE WHEN p.payment_type_name = 'card' THEN p.amount ELSE 0 END) as card_sales,
-                SUM(CASE WHEN p.payment_type_name = 'mobile' THEN p.amount ELSE 0 END) as mobile_sales,
-                SUM(CASE WHEN p.payment_type_name = 'ar' THEN p.amount ELSE 0 END) as ar_sales,
-                SUM(CASE WHEN p.payment_type_name = 'online' THEN p.amount ELSE 0 END) as online_sales,
+                SUM(COALESCE(p.cash, 0) - LEAST(COALESCE(t.`change`, 0), COALESCE(p.cash, 0))) as cash_sales /* cash kept: handed over minus change */,
+                SUM(COALESCE(p.card, 0)) as card_sales,
+                SUM(COALESCE(p.mobile, 0)) as mobile_sales,
+                0 as ar_sales /* charges show under the way they were paid (unpaid charges are not sales, CL-062) */,
+                SUM(COALESCE(p.online, 0)) as online_sales /* bank transfer and other non-cash */,
                 SUM(t.total_unit_cost) as unit_cost,
                 SUM(t.service_charge) as service_charge,
                 SUM(t.net_sales - t.total_unit_cost) as gross_profit,
@@ -2245,14 +2478,26 @@ class ReportController extends Controller
                     ELSE 0
                 END as gross_profit_percentage
             FROM transactional_db.transactions t
-            LEFT JOIN transactional_db.payments p ON p.transaction_id = t.id
-            WHERE t.is_complete = TRUE
+            LEFT JOIN ( /* CL-064: payments per sale, each line once, no voided lines (was joined on the wrong key and repeated
+                           the sale's totals once per payment line) */
+                SELECT branch_id, pos_machine_id, transaction_id,
+                    SUM(CASE WHEN is_account_receivable = 0 AND LOWER(TRIM(payment_type_name)) = 'cash' THEN amount ELSE 0 END) AS cash,
+                    SUM(CASE WHEN is_account_receivable = 0 AND LOWER(payment_type_name) LIKE '%card%' THEN amount ELSE 0 END) AS card,
+                    SUM(CASE WHEN is_account_receivable = 0 AND (LOWER(payment_type_name) LIKE '%gcash%' OR LOWER(payment_type_name) LIKE '%maya%') THEN amount ELSE 0 END) AS mobile,
+                    SUM(CASE WHEN is_account_receivable = 0 AND LOWER(TRIM(payment_type_name)) <> 'cash' AND LOWER(payment_type_name) NOT LIKE '%card%'
+                             AND LOWER(payment_type_name) NOT LIKE '%gcash%' AND LOWER(payment_type_name) NOT LIKE '%maya%' THEN amount ELSE 0 END) AS online
+                FROM (SELECT branch_id, pos_machine_id, transaction_id, payment_id, MAX(payment_type_name) AS payment_type_name,
+                             MAX(is_account_receivable) AS is_account_receivable, MAX(amount) AS amount
+                      FROM transactional_db.payments WHERE is_void = 0 GROUP BY branch_id, pos_machine_id, transaction_id, payment_id) d
+                GROUP BY branch_id, pos_machine_id, transaction_id
+            ) p ON p.branch_id = t.branch_id AND p.pos_machine_id = t.pos_machine_id AND p.transaction_id = t.transaction_id
+            WHERE t.is_complete = TRUE AND NOT (t.is_account_receivable = 1 AND t.is_account_receivable_redeem = 0) /* CL-062: unpaid charge not a sale */
                 AND t.branch_id = {$branchId}
                 AND t.is_void = FALSE
                 AND t.is_back_out = FALSE
-                AND t.treg BETWEEN '{$startDate} 00:00:00' AND '{$endDate} 23:59:59'
-            GROUP BY YEAR(t.treg), MONTH(t.treg)
-            ORDER BY YEAR(t.treg), MONTH(t.treg)
+                AND COALESCE(t.completed_at, t.treg) BETWEEN '{$startDate} 00:00:00' AND '{$endDate} 23:59:59'
+            GROUP BY YEAR(COALESCE(t.completed_at, t.treg)), MONTH(COALESCE(t.completed_at, t.treg))
+            ORDER BY YEAR(COALESCE(t.completed_at, t.treg)), MONTH(COALESCE(t.completed_at, t.treg))
         ";
         
         $summaryData = collect(DB::select($monthlySalesQuery));

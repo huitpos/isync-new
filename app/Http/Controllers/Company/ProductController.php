@@ -2,6 +2,12 @@
 
 namespace App\Http\Controllers\Company;
 
+use Illuminate\Support\Facades\Log;
+
+use Illuminate\Support\Facades\DB;
+
+use App\Models\PriceChangeLog;
+
 use App\Http\Controllers\Controller;
 
 use Illuminate\Http\Request;
@@ -129,8 +135,11 @@ class ProductController extends Controller
     public function store(Request $request)
     {
         $company = $request->attributes->get('company');
+        if (\App\Support\ErpFunctions::inErp($company, 'items')) { // [CL-103] new items come from the ERP
+            return redirect()->back()->withInput()->with('error', \App\Support\ErpFunctions::message('items'));
+        }
         $request->validate([
-            'name' => 'required|unique:products,name,NULL,id,company_id,' . $company->id,
+            'name' => ['required', 'unique:products,name,NULL,id,company_id,' . $company->id, \App\Support\ProductName::rule($company->id)], // CL-093 near-copy block
             'description' => 'required',
             'abbreviation' => 'required',
             'department_id' => 'required',
@@ -317,7 +326,10 @@ class ProductController extends Controller
 
         $company = $request->attributes->get('company');
 
-        $srpBranches = $company->branches()->where('status', 'active')->get();
+        // CL-120: load only this item's row per branch (the page used to load every product of every branch, ~250 MB)
+        $srpBranches = $company->branches()
+            ->with(['products' => fn ($query) => $query->where('product_id', '=', $product->id)])
+            ->where('status', 'active')->get();
 
         return view('company.products.show', [
             'product' => $product,
@@ -385,7 +397,7 @@ class ProductController extends Controller
         $company = $request->attributes->get('company');
 
         $request->validate([
-            'name' => 'required|unique:products,name,' . $productId . ',id,company_id,' . $company->id,
+            'name' => ['required', 'unique:products,name,' . $productId . ',id,company_id,' . $company->id, \App\Support\ProductName::rule($company->id, $productId)], // CL-093
             'description' => 'required',
             'abbreviation' => 'required',
             'department_id' => 'required',
@@ -432,10 +444,26 @@ class ProductController extends Controller
             ],
             'show_to_branch' => 'nullable|array',
             'show_to_branch.*' => 'nullable|in:0,1',
+            'price_basis_cost' => ['nullable', 'numeric', 'min:0'], // CL-031
         ], [
             'raw_items.*.quantity.required_with' => 'The quantity field is required when a product is selected.',
             'raw_items.*.uom_id.required_with' => 'The unit of measurement field is required when a product is selected.',
         ]);
+
+        // [CL-031] state before the edit, to save only what changed and record price changes
+        $existing = Product::findOrFail($productId);
+        $oldSrp = (float) $existing->srp;
+        $oldPivots = DB::table('branch_product')->where('product_id', $productId)->get()->keyBy('branch_id');
+        // [CL-103] prices done in the ERP: other item details can still be edited here, prices cannot
+        if (\App\Support\ErpFunctions::inErp($company, 'prices')) {
+            $priceChanged = round((float) $request->input('srp'), 4) != round($oldSrp, 4);
+            foreach ((array) $request->input('branch_srps', []) as $b => $v) {
+                if ($v !== null && $v !== '' && isset($oldPivots[$b]) && round((float) $v, 4) != round((float) $oldPivots[$b]->price, 4)) $priceChanged = true;
+            }
+            if ($priceChanged) {
+                return redirect()->back()->withInput()->with('error', \App\Support\ErpFunctions::message('prices'));
+            }
+        }
 
         $productData = [
             'company_id' => $company->id,
@@ -451,7 +479,7 @@ class ProductController extends Controller
             'sku' => $request->input('sku'),
             'barcode' => $request->input('barcode'),
             'srp' => $request->input('srp'),
-            'cost' => $request->input('cost'),
+            'cost' => $existing->cost, // [CL-031] cost changes only through receiving
             'markup' => $request->input('markup'),
             'with_serial' => $request->input('with_serial') ?? false,
             'vat_exempt' => $request->input('vat_exempt') ?? false,
@@ -539,23 +567,54 @@ class ProductController extends Controller
                 }
             }
 
+            // [CL-031] branch rows: save only rows that actually changed; never write cost (receiving owns it);
+            // a branch that follows the company SRP (no own price) keeps following it unless its price was changed.
+            $priceChanged = round((float) $product->srp, 4) != round($oldSrp, 4);
+            $basisInput = $request->filled('price_basis_cost') ? (float) $request->input('price_basis_cost') : null;
+            $basisForLog = $basisInput ?? (float) $existing->cost;
+            if ($priceChanged) {
+                PriceChangeLog::record($product->id, null, $oldSrp, (float) $product->srp, (float) $existing->cost, $basisForLog, 'head_office');
+            }
+
             if ($branchSrps = $request->input('branch_srps')) {
-                $branchCosts = $request->input('branch_costs');
                 $branchMarkups = $request->input('branch_markups');
                 $showToBranches = $request->input('show_to_branch', []);
 
                 foreach ($branchSrps as $branchId => $srp) {
-                    $product->branches()->syncWithoutDetaching([
-                        $branchId => [
-                            'price' => $srp,
-                            'cost' => $branchCosts[$branchId] ?? null,
-                            'markup' => $branchMarkups[$branchId] ?? null,
-                            'show_to_branch' => array_key_exists($branchId, $showToBranches)
-                                ? (int) $showToBranches[$branchId]
-                                : 1,
-                        ]
-                    ]);
+                    $old = $oldPivots->get($branchId);
+                    $oldPrice = (float) ($old->price ?? 0);
+                    $newPrice = round((float) $srp, 4);
+                    $followsCompany = $oldPrice <= 0;
+                    $priceRowChanged = $followsCompany ? ($newPrice != round($oldSrp, 4)) : ($newPrice != round($oldPrice, 4));
+                    $newMarkup = $branchMarkups[$branchId] ?? null;
+                    $newShow = array_key_exists($branchId, $showToBranches) ? (int) $showToBranches[$branchId] : 1;
+                    $otherChanged = !$old
+                        || (string) ($old->show_to_branch ?? 1) !== (string) $newShow
+                        || ($newMarkup !== null && round((float) ($old->markup ?? 0), 4) != round((float) $newMarkup, 4));
+
+                    if (!$priceRowChanged && !$otherChanged) {
+                        continue; // untouched row: nothing written (no stale price/cost overwrite)
+                    }
+
+                    $pivot = ['markup' => $newMarkup, 'show_to_branch' => $newShow];
+                    if ($priceRowChanged) {
+                        $pivot['price'] = $srp;
+                        PriceChangeLog::record($product->id, (int) $branchId, $followsCompany ? $oldSrp : $oldPrice, $newPrice, (float) $existing->cost, $basisForLog, 'head_office');
+                    }
+                    if (!$old) {
+                        $pivot['cost'] = $existing->cost; // new branch row starts at the company cost
+                    }
+                    $product->branches()->syncWithoutDetaching([$branchId => $pivot]);
+                    $priceChanged = $priceChanged || $priceRowChanged;
                 }
+            }
+
+            // [CL-031] a head-office price change sets what cost the prices are based on (receiving rule):
+            // the cost typed in "Price based on cost" (e.g. a supplier's advised new cost), else the current cost.
+            if ($priceChanged) {
+                $product->price_basis_cost = $basisForLog;
+                $product->saveQuietly();
+                Log::info('Head office price change', ['product_id' => $product->id, 'basis_cost' => $basisForLog, 'user_id' => auth()->id()]);
             }
 
             return redirect()->route('company.products.index', ['companySlug' => $company->slug])
@@ -568,7 +627,8 @@ class ProductController extends Controller
      */
     public function destroy(string $id)
     {
-        //
+        // CL-121: items are never deleted (BIR: sold items stay on record; item codes are never reused).
+        return redirect()->back()->with('error', 'Items cannot be deleted. Make the item inactive instead: it disappears from the cashiers and keeps its history and item code.');
     }
 
     public function import(Request $request)
@@ -638,7 +698,7 @@ class ProductController extends Controller
         $company = $request->attributes->get('company');
         $branch = Branch::find($branchId);
 
-        return Excel::download(new InventoryExport($branch->id), "$company->name - $branch->name - ".Carbon::now()->format('Y-m-d 23:59:59')." - Inventory.xlsx");
+        return Excel::download(new InventoryExport($branch->id), "$company->name - $branch->name - ".Carbon::now()->format('Y-m-d H-i')." - Inventory.xlsx");
     }
 
     /**

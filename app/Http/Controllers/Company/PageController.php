@@ -72,6 +72,7 @@ class PageController extends Controller
                 }
             })
             ->where('transactions.is_complete', true)
+            ->whereRaw('NOT (transactions.is_account_receivable = 1 AND transactions.is_account_receivable_redeem = 0)') // CL-062: unpaid charge is not a sale until paid
             ->where('transactions.is_void', false)
             ->whereBetween('transactions.completed_at', [$startDate, $endDate])
             ->groupBy('year_month', 'branch')
@@ -139,6 +140,11 @@ class PageController extends Controller
             })
             ->where('orders.is_completed', true)
             ->where('orders.is_void', false)
+            ->whereNotExists(function ($q) { // CL-062: items of an unpaid charge are not sold yet
+                $q->from('transactional_db.transactions as ct')->whereColumn('ct.transaction_id', 'orders.transaction_id')
+                  ->whereColumn('ct.branch_id', 'orders.branch_id')->whereColumn('ct.pos_machine_id', 'orders.pos_machine_id')
+                  ->where('ct.is_account_receivable', 1)->where('ct.is_account_receivable_redeem', 0);
+            })
             ->whereBetween('orders.completed_at', [$startDate, $endDate])
             ->groupBy('departments.id', 'products.id')
             ->get();
@@ -167,6 +173,7 @@ class PageController extends Controller
                 }
             })
             ->where('transactions.is_complete', true)
+            ->whereRaw('NOT (transactions.is_account_receivable = 1 AND transactions.is_account_receivable_redeem = 0)') // CL-062: unpaid charge is not a sale until paid
             ->where('transactions.is_void', false)
             ->whereBetween('transactions.completed_at', [$startDate, $endDate])
             ->groupBy('payments.payment_type_name')
@@ -225,17 +232,22 @@ class PageController extends Controller
 
         return response()->json([
             'selectedRange' => $filters['selectedRangeParam'],
+            // CL-129: cards are Transactions, Net Sales, Cost, Profit; profit = net sales (what was paid) - cost.
+            // It was gross - cost, which counted discounts as profit.
+            'rangeTitle' => $filters['selectedRangeParam'] === 'This Month' ? now()->format('F') : $filters['selectedRangeParam'],
             'today' => [
                 'transactionCount' => $todayTransactionCount,
                 'grossAmount' => number_format($todayGrossAmount, 2),
                 'netAmount' => number_format($todayNetAmount, 2),
-                'profit' => number_format($todayGrossAmount - $todayCostAmount, 2),
+                'costAmount' => number_format($todayCostAmount, 2),
+                'profit' => number_format($todayNetAmount - $todayCostAmount, 2),
             ],
             'range' => [
                 'transactionCount' => $transactionCount,
                 'grossAmount' => number_format($grossAmount, 2),
                 'netAmount' => number_format($netAmount, 2),
-                'profit' => number_format($grossAmount - $costAmount, 2),
+                'costAmount' => number_format($costAmount, 2),
+                'profit' => number_format($netAmount - $costAmount, 2),
             ],
             'branches' => $branches,
             'salesData' => $this->numericChartRows($finalData),
@@ -248,12 +260,12 @@ class PageController extends Controller
     private function dashboardFilters(Request $request): array
     {
         $branchId = $request->input('branch_id') ?: null;
-        $selectedRangeParam = $request->input('selectedRange', 'Year to Date');
+        $selectedRangeParam = $request->input('selectedRange', 'This Month'); // CL-129: monthly by default (Hernando)
         $startDateParam = $request->input('startDate');
         $endDateParam = $request->input('endDate');
         $dateParam = $request->input('date_range');
 
-        $startDate = Carbon::now()->startOfYear()->format('Y-m-d 00:00:00');
+        $startDate = Carbon::now()->startOfMonth()->format('Y-m-d 00:00:00'); // CL-129
         $endDate = Carbon::now()->format('Y-m-d 23:59:59');
 
         if ($dateParam && str_contains($dateParam, ' - ')) {
@@ -321,6 +333,11 @@ class PageController extends Controller
             ->where('departments.id', $department->id)
             ->where('orders.is_completed', true)
             ->where('orders.is_void', false)
+            ->whereNotExists(function ($q) { // CL-062: items of an unpaid charge are not sold yet
+                $q->from('transactional_db.transactions as ct')->whereColumn('ct.transaction_id', 'orders.transaction_id')
+                  ->whereColumn('ct.branch_id', 'orders.branch_id')->whereColumn('ct.pos_machine_id', 'orders.pos_machine_id')
+                  ->where('ct.is_account_receivable', 1)->where('ct.is_account_receivable_redeem', 0);
+            })
             ->whereBetween('orders.completed_at', [$startDate, $endDate])
             ->groupBy('departments.id', 'products.id')
             ->orderBy(DB::raw('SUM(vatable_sales)'), 'desc')

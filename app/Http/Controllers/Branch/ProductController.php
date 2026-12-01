@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Branch;
 
+use Illuminate\Support\Facades\Log;
+
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
 
@@ -81,6 +83,11 @@ class ProductController extends Controller
         $company = $request->attributes->get('company');
         $branch = $request->attributes->get('branch');
 
+        // [CL-031] Hernando, Nov 12: branches do not change prices or costs. Prices are set by head office
+        // (later the ERP); costs change only through receiving. The original code below is kept but not reached.
+        Log::info('Branch price/cost edit refused', ['branch_id' => $branch->id, 'product_id' => $id, 'user_id' => auth()->id()]);
+        return redirect()->back()->with('error', 'Prices and costs are set by head office. Nothing was changed.');
+
         $request->validate([
             'price' => 'required',
             'cost' => 'required',
@@ -110,6 +117,7 @@ class ProductController extends Controller
      */
     public function destroy(string $id)
     {
-        //
+        // CL-121: items are never deleted (BIR: sold items stay on record; item codes are never reused).
+        return redirect()->back()->with('error', 'Items cannot be deleted. Make the item inactive instead: it disappears from the cashiers and keeps its history and item code.');
     }
 }

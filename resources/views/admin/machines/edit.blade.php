@@ -148,6 +148,14 @@
                     @enderror
                 </div>
 
+                {{-- CL-090 --}}
+                <div class="mb-4 form-check">
+                    <input type="hidden" name="allow_charge" value="0">
+                    <input class="form-check-input" type="checkbox" name="allow_charge" value="1" id="allow_charge" {{ old('allow_charge', $machine->allow_charge ?? 1) ? 'checked' : '' }}>
+                    <label class="form-check-label" for="allow_charge">Takes charges (charge accounts)</label>
+                    <div class="form-text">With two cashier machines in one branch, tick only one, so the branch's Charge No. series can never repeat. Takes effect at the machine's next sync.</div>
+                </div>
+
                 <button type="submit" class="btn btn-primary disable-on-click">Submit</button>
                 <a href="{{ url()->previous() }}" class="btn btn-label-secondary waves-effect">Cancel</a>
             </form>

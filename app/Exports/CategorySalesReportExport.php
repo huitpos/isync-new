@@ -52,11 +52,11 @@ class CategorySalesReportExport implements FromCollection, WithHeadings, WithMap
                 AND orders.is_back_out = FALSE
             INNER JOIN isync.products ON orders.product_id = products.id
             INNER JOIN isync.categories ON products.category_id = categories.id
-            WHERE transactions.is_complete = TRUE
+            WHERE transactions.is_complete = TRUE AND NOT (transactions.is_account_receivable = 1 AND transactions.is_account_receivable_redeem = 0) /* CL-062: unpaid charge not a sale */
                 AND transactions.branch_id = {$this->branchId}
                 AND transactions.is_void = FALSE
                 AND transactions.is_back_out = FALSE
-                AND transactions.treg BETWEEN '{$this->startDate}' AND '{$this->endDate}'
+                AND COALESCE(transactions.completed_at, transactions.treg) BETWEEN /* CL-065 */ '{$this->startDate}' AND '{$this->endDate}'
             GROUP BY isync.categories.name
             ORDER BY regular_sales DESC
         ";

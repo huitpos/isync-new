@@ -73,7 +73,7 @@ class Branch extends Model
 
     public function products()
     {
-        return $this->belongsToMany(Product::class)->withPivot('price', 'stock', 'cost', 'markup', 'show_to_branch');
+        return $this->belongsToMany(Product::class)->withPivot('price', 'stock', 'cost', 'markup', 'show_to_branch')->withTimestamps(); // CL-021: price/stock changes stamp branch_product.updated_at so machines download them
     }
 
     public function chargeAccounts()

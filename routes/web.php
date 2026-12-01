@@ -7,18 +7,14 @@ use App\Http\Middleware\ValidateCompanySlug;
 use App\Http\Middleware\SuperAdminMiddleware;
 
 use App\Http\Controllers\AjaxController;
-use App\Http\Controllers\TestController;
 
 use App\Http\Controllers\Company\PageController as CompanyPageController;
-use App\Http\Controllers\Company\BranchController as CompanyBranchController;
-use App\Http\Controllers\Company\ClusterController as CompanyClusterController;
 use App\Http\Controllers\Company\DepartmentController as CompanyDepartmentController;
 use App\Http\Controllers\Company\SupplierController as CompanySupplierController;
 use App\Http\Controllers\Company\CategoryController as CompanyCategoryController;
 use App\Http\Controllers\Company\SubcategoryController as CompanySubcategoryController;
 use App\Http\Controllers\Company\UnitOfMeasurementController as CompanyUnitOfMeasurementController;
 use App\Http\Controllers\Company\PaymentTypeController as CompanyPaymentTypeController;
-use App\Http\Controllers\Company\BankController as CompanyBankController;
 use App\Http\Controllers\Company\DiscountTypeController as CompanyDiscountTypeController;
 use App\Http\Controllers\Company\ItemTypeController as CompanyItemTypeController;
 use App\Http\Controllers\Company\ProductController as CompanyProductController;
@@ -62,7 +58,6 @@ use App\Http\Controllers\Branch\StockTransferDeliveryController as BranchStockTr
 use App\Http\Controllers\Branch\ProductPhysicalCountController as BranchProductPhysicalCountController;
 use App\Http\Controllers\Branch\ProductDisposalController as BranchProductDisposalController;
 use App\Http\Controllers\Branch\ChargeAccountController as BranchChargeAccountController;
-use App\Http\Controllers\InventoryProcessingController;
 
 use Illuminate\Support\Facades\Response;
 
@@ -92,28 +87,20 @@ Route::get('/download-product-import-template', function () {
     return Response::download($filePath);
 });
 
-Route::get('/map-data', [TestController::class, 'mapData']);
-Route::get('/fix-gsmarine', [TestController::class, 'fixGsmarine']);
-Route::get('/test/{branchId}', [TestController::class, 'test']);
+// [CL-069] removed: /map-data (rewrote every branch's stock), /fix-gsmarine (one-off stock fix for another POS client's
+// branch) and /test/{branchId} (showed any branch's products, prices and costs) - all were open to anyone (CL-066 had
+// put them behind the super admin login; now gone with their controller).
 
 require __DIR__ . '/auth.php';
 
-// Inventory Tracking Routes
-Route::middleware(['auth'])->prefix('inventory-tracking')->name('inventory-tracking.')->group(function () {
-    Route::get('/', [InventoryProcessingController::class, 'index'])->name('index');
-    Route::get('/ajax/movements', [InventoryProcessingController::class, 'getMovementsData'])->name('ajax-movements');
-    Route::get('/ajax/products', [InventoryProcessingController::class, 'searchProducts'])->name('ajax-products');
-    Route::get('/history/view', [InventoryProcessingController::class, 'history'])->name('history');
-    Route::get('/master-list', [InventoryProcessingController::class, 'masterList'])->name('master-list');
-    Route::get('/master-list/export', [InventoryProcessingController::class, 'masterListExport'])->name('master-list.export');
-    Route::get('/report', [InventoryProcessingController::class, 'inventoryReport'])->name('report');
-    Route::get('/revert/{movement_type}/{object_id}/{branch_id}', [InventoryProcessingController::class, 'showRevert'])->name('revert.show');
-    Route::post('/revert', [InventoryProcessingController::class, 'revert'])->name('revert');
-    Route::get('/{type}/{id}', [InventoryProcessingController::class, 'show'])->name('show');
-    Route::post('/{type}/{id}/process', [InventoryProcessingController::class, 'process'])->name('process');
-});
+// [CL-067/068] Inventory Tracking REMOVED (Hernando, Nov 12): it kept a second stock figure in the separate inventory
+// database, changed only when someone pressed "Process" on each document. Stock lives in one place (branch inventory /
+// stock card). Code is in git history (before commit CL-068); the inventory database itself is left untouched.
+Route::middleware(['auth'])->any('inventory-tracking/{any?}', function () {
+    abort(410, 'Inventory Tracking has been removed. Stock is kept in one place: the branch inventory and the stock card.');
+})->where('any', '.*');
 
-Route::view('/swagger', 'swagger');
+// [CL-069] /swagger (public API documentation) removed; the API description is kept in docs/api.yaml
 
 Route::view('/', 'comingSoon');
 
@@ -157,10 +144,9 @@ Route::middleware('auth')->group(function () {
 
     //company
     Route::middleware([ValidateCompanySlug::class])->prefix('{companySlug}')->group(function () {
+        // CL-081: removed unfinished company Branches, Clusters and Banks pages (no screens; branches/clusters stay in super admin)
         Route::get('/', [CompanyPageController::class, 'dashboard'])->name('company.dashboard');
         Route::get('/dashboard-data', [CompanyPageController::class, 'dashboardData'])->name('company.dashboard.data');
-        Route::resource('branches', CompanyBranchController::class, ['as' => 'company']);
-        Route::resource('clusters', CompanyClusterController::class, ['as' => 'company']);
         Route::resource('departments', CompanyDepartmentController::class, ['as' => 'company']);
         Route::resource('suppliers', CompanySupplierController::class, ['as' => 'company']);
         Route::resource('categories', CompanyCategoryController::class, ['as' => 'company']);
@@ -168,7 +154,6 @@ Route::middleware('auth')->group(function () {
         Route::resource('unit-of-measurements', CompanyUnitOfMeasurementController::class, ['as' => 'company']);
         Route::post('/unit-of-measurements/save-conversion', [CompanyUnitOfMeasurementController::class, 'saveConversion'])->name('company.unit-of-measurements.save-conversion');
         Route::resource('payment-types', CompanyPaymentTypeController::class, ['as' => 'company']);
-        Route::resource('banks', CompanyBankController::class, ['as' => 'company']);
         Route::resource('discount-types', CompanyDiscountTypeController::class, ['as' => 'company']);
         Route::resource('item-types', CompanyItemTypeController::class, ['as' => 'company']);
         Route::resource('product-disposal-reasons', CompanyProductDisposalReasonController::class, ['as' => 'company']);
@@ -179,18 +164,18 @@ Route::middleware('auth')->group(function () {
         Route::get('/branch/{branchId}/inventory-download', [CompanyProductController::class, 'inventoryDownload'])->name('company.branch-inventory.download');
 
         Route::get('/import-product', [CompanyProductController::class, 'showForm']);
-        Route::post('/import-product', [CompanyProductController::class, 'import'])->name('company.products.import');
+        Route::post('/import-product', [CompanyProductController::class, 'import'])->name('company.products.import')->middleware(['erp.fn:items', 'erp.fn:prices']); // CL-103
         Route::get('/products-export', [CompanyProductController::class, 'export'])->name('company.products.export');
         Route::resource('users', CompanyUserController::class, ['as' => 'company']);
         Route::resource('payment-terms', CompanyPaymentTermController::class, ['as' => 'company']);
         Route::resource('supplier-terms', CompanySupplierTermController::class, ['as' => 'company']);
-        Route::resource('purchase-requests', CompanyPurchaseRequestController::class, ['as' => 'company']);
-        Route::resource('purchase-orders', CompanyPurchaseOrderController::class, ['as' => 'company']);
-        Route::resource('purchase-deliveries', CompanyPurchaseDeliveryController::class, ['as' => 'company']);
-        Route::resource('stock-transfer-requests', CompanyStockTransferRequestController::class, ['as' => 'company']);
+        Route::resource('purchase-requests', CompanyPurchaseRequestController::class, ['as' => 'company'])->middleware('erp.fn:purchasing'); // CL-103
+        Route::resource('purchase-orders', CompanyPurchaseOrderController::class, ['as' => 'company'])->middleware('erp.fn:purchasing'); // CL-103
+        Route::resource('purchase-deliveries', CompanyPurchaseDeliveryController::class, ['as' => 'company'])->middleware('erp.fn:receiving'); // CL-103
+        Route::resource('stock-transfer-requests', CompanyStockTransferRequestController::class, ['as' => 'company'])->middleware('erp.fn:transfers'); // CL-103
         Route::get('/stock-transfer-requests/{id}/print', [CompanyStockTransferRequestController::class, 'print'])->name('company.stock-transfer-requests.print');
-        Route::resource('product-disposals', CompanyProductDisposalController::class, ['as' => 'company']);
-        Route::resource('product-physical-counts', CompanyProductPhysicalCountController::class, ['as' => 'company']);
+        Route::resource('product-disposals', CompanyProductDisposalController::class, ['as' => 'company'])->middleware('erp.fn:adjustments'); // CL-103
+        Route::resource('product-physical-counts', CompanyProductPhysicalCountController::class, ['as' => 'company'])->middleware('erp.fn:counts'); // CL-103
 
         Route::get('/purchase-requests/{id}/print', [CompanyPurchaseRequestController::class, 'print'])->name('company.purchase-requests.print');
         Route::get('/purchase-orders/{id}/print', [CompanyPurchaseOrderController::class, 'print'])->name('company.purchase-orders.print');
@@ -201,11 +186,19 @@ Route::middleware('auth')->group(function () {
         Route::resource('roles', CompanyRoleController::class, ['as' => 'company']);
         Route::resource('item-locations', CompanyItemLocationController::class, ['as' => 'company']);
         Route::resource('change-price-reasons', CompanyChangePriceReasonController::class, ['as' => 'company']);
+        // [CL-036] ERP API key (company admin)
+        Route::get('erp-api', [\App\Http\Controllers\Company\ErpApiController::class, 'index'])->name('company.erp-api.index');
+        Route::post('erp-api', [\App\Http\Controllers\Company\ErpApiController::class, 'store'])->name('company.erp-api.store');
+        Route::delete('erp-api/{key}', [\App\Http\Controllers\Company\ErpApiController::class, 'destroy'])->name('company.erp-api.destroy');
+        Route::post('erp-api/{key}/addresses', [\App\Http\Controllers\Company\ErpApiController::class, 'addresses'])->name('company.erp-api.addresses'); // CL-044
+        Route::post('erp-api/functions', [\App\Http\Controllers\Company\ErpApiController::class, 'functions'])->name('company.erp-api.functions'); // CL-103
+        Route::post('erp-api/{key}/label', [\App\Http\Controllers\Company\ErpApiController::class, 'label'])->name('company.erp-api.label'); // CL-096
+        Route::post('erp-api/feed-from', [\App\Http\Controllers\Company\ErpApiController::class, 'feedFrom'])->name('company.erp-api.feed-from'); // CL-039
 
         Route::prefix('reports')->group(function () {
             Route::get('/transactions', [CompanyReportController::class, 'transactions'])->name('company.reports.transactions');
             Route::get('/transaction/{transactionId}', [CompanyReportController::class, 'viewTransaction'])->name('company.reports.view-transaction');
-            Route::get('export-custom-users', [CompanyReportController::class, 'exportCustomUsers']);
+            // CL-080: removed export-custom-users (test export of ALL users, every company)
 
             Route::match(['get', 'post'], 'sales-transaction-report', [CompanyReportController::class, 'salesTransactionReport'])->name('company.reports.sales-transaction-report');
             Route::match(['get', 'post'], 'sales-invoices-report', [CompanyReportController::class, 'salesInvoicesReport'])->name('company.reports.sales-invoices-report');
@@ -215,6 +208,11 @@ Route::middleware('auth')->group(function () {
             Route::match(['get', 'post'], 'vat-sales-report', [CompanyReportController::class, 'vatSalesReport'])->name('company.reports.vat-sales-report');
             Route::match(['get', 'post'], 'x-reading-report', [CompanyReportController::class, 'xReadingReport'])->name('company.reports.x-reading-report');
             Route::match(['get', 'post'], 'z-reading-report', [CompanyReportController::class, 'zReadingReport'])->name('company.reports.z-reading-report');
+            Route::get('z-stock-check', [CompanyReportController::class, 'zStockCheckReport'])->name('company.reports.z-stock-check'); // CL-065
+            Route::get('charge-log', [CompanyReportController::class, 'chargeLogReport'])->name('company.reports.charge-log'); // CL-076
+            Route::get('si-log', [CompanyReportController::class, 'siLogReport'])->name('company.reports.si-log'); // CL-078
+            Route::get('erp-receivings', [CompanyReportController::class, 'erpReceivingsReport'])->name('company.reports.erp-receivings'); // CL-091
+            Route::get('revenue', [CompanyReportController::class, 'revenueReport'])->name('company.reports.revenue'); // CL-085
             Route::match(['get', 'post'], 'discounts-report', [CompanyReportController::class, 'discountsReport'])->name('company.reports.discounts-report');
             Route::match(['get', 'post'], 'item-sales', [CompanyReportController::class, 'itemSales'])->name('company.reports.item-sales-report');
             Route::match(['get', 'post'], 'top-performing-products', [CompanyReportController::class, 'topPerformingProducts'])->name('company.reports.top-performing-products-report');
@@ -245,16 +243,16 @@ Route::middleware('auth')->group(function () {
             Route::get('/dashboard-data', [BranchPageController::class, 'dashboardData'])->name('branch.dashboard.data');
             Route::resource('users', BranchUserController::class, ['as' => 'branch']);
             Route::resource('delivery-locations', BranchDeliveryLocationController::class, ['as' => 'branch']);
-            Route::resource('purchase-requests', BranchPurchaseRequestController::class, ['as' => 'branch']);
-            Route::resource('purchase-orders', BranchPurchaseOrderController::class, ['as' => 'branch']);
+            Route::resource('purchase-requests', BranchPurchaseRequestController::class, ['as' => 'branch'])->middleware('erp.fn:purchasing'); // CL-103
+            Route::resource('purchase-orders', BranchPurchaseOrderController::class, ['as' => 'branch'])->middleware('erp.fn:purchasing'); // CL-103
             Route::resource('products', BranchProductController::class, ['as' => 'branch']);
             Route::get('/purchase-orders/{purchaseOrderId}/create-delivery', [BranchPurchaseDeliveryController::class, 'create'])->name('branch.purchase-delivery.create');
-            Route::resource('purchase-deliveries', BranchPurchaseDeliveryController::class, ['as' => 'branch']);
-            Route::resource('stock-transfer-requests', BranchStockTransferRequestController::class, ['as' => 'branch']);
-            Route::resource('stock-transfer-orders', BranchStockTransferOrderController::class, ['as' => 'branch']);
-            Route::resource('stock-transfer-deliveries', BranchStockTransferDeliveryController::class, ['as' => 'branch']);
-            Route::resource('product-physical-counts', BranchProductPhysicalCountController::class, ['as' => 'branch']);
-            Route::resource('product-disposals', BranchProductDisposalController::class, ['as' => 'branch']);
+            Route::resource('purchase-deliveries', BranchPurchaseDeliveryController::class, ['as' => 'branch'])->middleware('erp.fn:receiving'); // CL-103
+            Route::resource('stock-transfer-requests', BranchStockTransferRequestController::class, ['as' => 'branch'])->middleware('erp.fn:transfers'); // CL-103
+            Route::resource('stock-transfer-orders', BranchStockTransferOrderController::class, ['as' => 'branch'])->middleware('erp.fn:transfers'); // CL-103
+            Route::resource('stock-transfer-deliveries', BranchStockTransferDeliveryController::class, ['as' => 'branch'])->middleware('erp.fn:transfers'); // CL-103
+            Route::resource('product-physical-counts', BranchProductPhysicalCountController::class, ['as' => 'branch'])->middleware('erp.fn:counts'); // CL-103
+            Route::resource('product-disposals', BranchProductDisposalController::class, ['as' => 'branch'])->middleware('erp.fn:adjustments'); // CL-103
 
             Route::get('/purchase-requests/{id}/print', [BranchPurchaseRequestController::class, 'print'])->name('branch.purchase-requests.print');
             Route::get('/purchase-orders/{id}/print', [BranchPurchaseOrderController::class, 'print'])->name('branch.purchase-orders.print');
@@ -267,6 +265,7 @@ Route::middleware('auth')->group(function () {
             Route::get('transactions', [BranchTransactionController::class, 'index', ['as' => 'branch']])->name('branch.transactions.index');
 
             Route::resource('charge-accounts', BranchChargeAccountController::class, ['as' => 'branch']);
+            Route::post('charge-machines/{machineId}', [BranchChargeAccountController::class, 'machineCharge'])->name('branch.charge-machines.update'); // CL-090b
 
             Route::prefix('reports')->group(function () {
                 Route::get('/transactions', [BranchReportController::class, 'transactions'])->name('branch.reports.transactions');

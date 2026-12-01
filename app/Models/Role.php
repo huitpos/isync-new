@@ -10,7 +10,7 @@ class Role extends SpatieRole
 {
     use HasFactory;
 
-    protected $fillable = ['name', 'guard_name', 'company_id'];
+    protected $fillable = ['name', 'guard_name', 'company_id', 'single_login']; // CL-126
 
     public function company()
     {

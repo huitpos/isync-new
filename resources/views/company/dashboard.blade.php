@@ -50,7 +50,7 @@
         <div class="card">
             <div class="border-0 p-1">
                 <h3 class="card-title align-items-start flex-column">
-                    <span class="card-label fw-bold text-gray-800">Today Sales Summary</span>
+                    <span class="card-label fw-bold text-gray-800">Today Sales</span>
                 </h3>
             </div>
             <div class="card-body p-1">
@@ -67,9 +67,9 @@
 
                     <div class="col-3">
                         @include('partials/widgets/small_card', [
-                            'valueId' => 'today-gross-amount',
+                            'valueId' => 'today-net-amount',
                             'text' => '...',
-                            'subText' => 'Gross sales',
+                            'subText' => 'Net Sales',
                             'class' => 'border-success border-2 shadow',
                             'style' => 'box-shadow: 5px 5px 5px rgba(var(--bs-success-rgb), var(--bs-border-opacity)) !important;'
                         ])
@@ -77,9 +77,9 @@
 
                     <div class="col-3">
                         @include('partials/widgets/small_card', [
-                            'valueId' => 'today-net-amount',
+                            'valueId' => 'today-cost-amount',
                             'text' => '...',
-                            'subText' => 'Net Sales',
+                            'subText' => 'Cost',
                             'class' => 'border-info border-2',
                             'style' => 'box-shadow: 5px 5px 5px rgba(var(--bs-info-rgb), var(--bs-border-opacity)) !important;'
                         ])
@@ -101,7 +101,7 @@
         <div class="card">
             <div class="border-0 p-1">
                 <h3 class="card-title align-items-start flex-column">
-                    <span class="card-label fw-bold text-gray-800" id="range-sales-title">{{ $selectedRangeParam }} Sales Summary</span>
+                    <span class="card-label fw-bold text-gray-800" id="range-sales-title">{{ $selectedRangeParam === 'This Month' ? now()->format('F') : $selectedRangeParam }} Sales</span>
                 </h3>
             </div>
             <div class="card-body p-1">
@@ -118,9 +118,9 @@
 
                     <div class="col-3">
                         @include('partials/widgets/small_card', [
-                            'valueId' => 'range-gross-amount',
+                            'valueId' => 'range-net-amount',
                             'text' => '...',
-                            'subText' => 'Gross sales',
+                            'subText' => 'Net Sales',
                             'class' => 'border-success border-2',
                             'style' => 'box-shadow: 5px 5px 5px rgba(var(--bs-success-rgb), var(--bs-border-opacity)) !important;'
                         ])
@@ -128,9 +128,9 @@
 
                     <div class="col-3">
                         @include('partials/widgets/small_card', [
-                            'valueId' => 'range-net-amount',
+                            'valueId' => 'range-cost-amount',
                             'text' => '...',
-                            'subText' => 'Net Sales',
+                            'subText' => 'Cost',
                             'class' => 'border-info border-2',
                             'style' => 'box-shadow: 5px 5px 5px rgba(var(--bs-info-rgb), var(--bs-border-opacity)) !important;'
                         ])
@@ -383,14 +383,14 @@
 
         function applyDashboard(payload) {
             setText('today-transaction-count', payload.today.transactionCount);
-            setText('today-gross-amount', payload.today.grossAmount);
+            setText('today-cost-amount', payload.today.costAmount);
             setText('today-net-amount', payload.today.netAmount);
             setText('today-profit', payload.today.profit);
             setText('range-transaction-count', payload.range.transactionCount);
-            setText('range-gross-amount', payload.range.grossAmount);
+            setText('range-cost-amount', payload.range.costAmount);
             setText('range-net-amount', payload.range.netAmount);
             setText('range-profit', payload.range.profit);
-            $('#range-sales-title').text((payload.selectedRange || 'Year to Date') + ' Sales Summary');
+            $('#range-sales-title').text((payload.rangeTitle || payload.selectedRange || 'This Month') + ' Sales'); // CL-129
 
             dashboardPayload = payload;
             renderCharts();

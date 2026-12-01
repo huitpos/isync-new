@@ -88,7 +88,7 @@ class VoidTransactionsReportExport implements FromCollection, WithHeadings, With
             $transaction->net_sales - $transaction->vat_amount,
             $transaction->void_remarks,
             $transaction->cashier_name,
-            ''
+            $transaction->void_by ?? '', // CL-043: Approved By = who approved the void (was always blank)
         ];
     }
 

@@ -16,7 +16,7 @@
 			'permission' => 'Inventory',
 			'title' => 'Inventory',
 			'icon' => 'fa-solid fa-warehouse fs-2',
-			'activeRoutes' => ['company.branch-inventory.*', 'company.product-physical-counts.*', 'company.product-disposals.*', 'inventory-tracking.*'],
+			'activeRoutes' => ['company.branch-inventory.*', 'company.product-physical-counts.*', 'company.product-disposals.*'],
 			'children' => [
 				[
 					'permission' => 'Inventory/Products',
@@ -202,6 +202,13 @@
 					'routeParams' => ['companySlug' => $companySlug],
 					'activeRoutes' => ['company.change-price-reasons.*'],
 				],
+				[
+					'adminOnly' => true, // CL-048: shown to company admins (the page itself allows only them)
+					'title' => 'ERP API Key', // CL-052 (was ERP API Key)
+					'route' => 'company.erp-api.index',
+					'routeParams' => ['companySlug' => $companySlug],
+					'activeRoutes' => ['company.erp-api.*'],
+				],
 			],
 		],
 		[
@@ -214,7 +221,7 @@
 					'permission' => 'Company Reports/Inventory Reports',
 					'title' => 'Inventory Reports',
 					'isSubmenu' => true,
-					'activeRoutes' => ['company.reports.stock-card'],
+					'activeRoutes' => ['company.reports.stock-card', 'company.reports.erp-receivings'],
 					'children' => [
 						[
 							'permission' => 'Company Reports/Inventory Reports/Stock Card',
@@ -222,6 +229,12 @@
 							'route' => 'company.reports.stock-card',
 							'routeParams' => ['companySlug' => $companySlug],
 							'activeRoutes' => ['company.reports.stock-card'],
+						],
+						[
+							'title' => 'ERP Receivings', // CL-091
+							'route' => 'company.reports.erp-receivings',
+							'routeParams' => ['companySlug' => $companySlug],
+							'activeRoutes' => ['company.reports.erp-receivings'],
 						],
 					],
 				],
@@ -278,7 +291,7 @@
 					'permission' => 'Company Reports/Sales Reports',
 					'title' => 'Sales Reports',
 					'isSubmenu' => true,
-					'activeRoutes' => ['company.reports.sales-invoices-report', 'company.reports.payment-summary-report', 'company.reports.payment-summary-details', 'company.reports.sales-transaction-report', 'company.reports.void-transactions-report', 'company.reports.vat-sales-report', 'company.reports.x-reading-report', 'company.reports.z-reading-report', 'company.reports.discounts-report', 'company.reports.item-sales-report', 'company.reports.bir-sales-summary-report', 'company.reports.bir-senior-citizen-sales-report', 'company.reports.bir-pwd-sales-report', 'company.reports.bir-naac-sales-report', 'company.reports.bir-solo-parent-sales-report', 'company.reports.account-receivables'],
+					'activeRoutes' => ['company.reports.sales-invoices-report', 'company.reports.payment-summary-report', 'company.reports.payment-summary-details', 'company.reports.sales-transaction-report', 'company.reports.void-transactions-report', 'company.reports.vat-sales-report', 'company.reports.x-reading-report', 'company.reports.z-reading-report', 'company.reports.z-stock-check', 'company.reports.charge-log', 'company.reports.si-log', 'company.reports.revenue', 'company.reports.safekeeping-report', 'company.reports.discounts-report', 'company.reports.item-sales-report', 'company.reports.bir-sales-summary-report', 'company.reports.bir-senior-citizen-sales-report', 'company.reports.bir-pwd-sales-report', 'company.reports.bir-naac-sales-report', 'company.reports.bir-solo-parent-sales-report', 'company.reports.account-receivables'],
 					'children' => [
 						[
 							'permission' => 'Company Reports/Sales Reports/Sales Invoices Report',
@@ -326,6 +339,38 @@
 							'route' => 'company.reports.z-reading-report',
 							'routeParams' => ['companySlug' => $companySlug],
 							'activeRoutes' => ['company.reports.z-reading-report'],
+						],
+						[
+							'title' => 'Z Stock Check',
+							'route' => 'company.reports.z-stock-check',
+							'routeParams' => ['companySlug' => $companySlug],
+							'activeRoutes' => ['company.reports.z-stock-check'],
+							'adminOnly' => true, // CL-065: company admins (stock control)
+						],
+						[
+							'title' => 'Charge Log',
+							'route' => 'company.reports.charge-log',
+							'routeParams' => ['companySlug' => $companySlug],
+							'activeRoutes' => ['company.reports.charge-log'],
+						],
+						[
+							'title' => 'Sales Invoice Log',
+							'route' => 'company.reports.si-log',
+							'routeParams' => ['companySlug' => $companySlug],
+							'activeRoutes' => ['company.reports.si-log'],
+						],
+						[
+							'title' => 'Revenue Report', // CL-085: sales, cost, gross profit, payments; day/month/year
+							'route' => 'company.reports.revenue',
+							'routeParams' => ['companySlug' => $companySlug],
+							'activeRoutes' => ['company.reports.revenue'],
+							'adminOnly' => true,
+						],
+						[
+							'title' => 'Safekeeping Report', // CL-079: was built but not in the menu
+							'route' => 'company.reports.safekeeping-report',
+							'routeParams' => ['companySlug' => $companySlug],
+							'activeRoutes' => ['company.reports.safekeeping-report'],
 						],
 						[
 							'title' => 'Discounts Report',
@@ -413,7 +458,9 @@
 				<div class="menu-sub menu-sub-accordion">
 					@foreach ($item['children'] as $child)
 						@php
-							$childHasPermission = !isset($child['permission']) || in_array($child['permission'], $permissions);
+							$childHasPermission = !empty($child['adminOnly'])
+								? (auth()->user()?->hasRole('company_admin') || auth()->user()?->hasRole('super_admin'))
+								: (!isset($child['permission']) || in_array($child['permission'], $permissions)); // CL-048
 							$childHasChildren = isset($child['children']) && count($child['children']) > 0;
 							$childIsActive = $childHasChildren ? 
 								collect($child['activeRoutes'])->some(fn($route) => request()->routeIs($route)) : 

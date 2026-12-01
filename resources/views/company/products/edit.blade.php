@@ -187,7 +187,7 @@
         
                         <div class="mb-4">
                             <label class="form-label">Cost</label>
-                            <input id="cost" value="{{ old('cost') ?? $product->cost }}" name="cost" type="text" class="form-control @error('cost') is-invalid @enderror compute-srp" placeholder="Cost" required/>
+                            <input id="cost" value="{{ old('cost') ?? $product->cost }}" name="cost" type="text" readonly title="Cost changes only through receiving (CL-031)" class="form-control @error('cost') is-invalid @enderror" placeholder="Cost" required/>
         
                             @error('cost')
                                 <div class="invalid-feedback"> {{ $message }}</div>
@@ -220,6 +220,17 @@
                             <input id="srp" value="{{ old('srp') ?? $product->srp }}" name="srp" type="text" class="form-control @error('srp') is-invalid @enderror" placeholder="SRP" required/>
         
                             @error('srp')
+                                <div class="invalid-feedback"> {{ $message }}</div>
+                            @enderror
+                        </div>
+
+                        {{-- CL-031: what cost the new prices are based on (receiving raises prices only above this cost) --}}
+                        <div class="mb-4">
+                            <label class="form-label">Price based on cost</label>
+                            <input id="price_basis_cost" name="price_basis_cost" type="number" step="0.0001" min="0" class="form-control @error('price_basis_cost') is-invalid @enderror"
+                                   value="{{ old('price_basis_cost') }}" placeholder="{{ number_format((float) ($product->price_basis_cost ?: $product->cost), 4, '.', '') }}"/>
+                            <div class="form-text">Only when you change a price. Leave empty to use the current cost ({{ number_format((float) $product->cost, 2) }}). If you raise prices early because a supplier announced a new cost, type that new cost here so the next delivery does not raise prices again. Currently based on: {{ number_format((float) ($product->price_basis_cost ?: $product->cost), 2) }}.</div>
+                            @error('price_basis_cost')
                                 <div class="invalid-feedback"> {{ $message }}</div>
                             @enderror
                         </div>
@@ -682,7 +693,7 @@
                                         <tr>
                                             <td>{{ $branch->name }}</td>
                                             <td>
-                                                <input type="number" class="form-control branch-cost compute-branch-srp {{ $branchSrpsError ? 'is-invalid' : '' }}" name="branch_costs[{{ $branch->id }}]" value="{{ $cost }}" />
+                                                <input type="number" readonly title="Cost changes only through receiving (CL-031)" class="form-control branch-cost compute-branch-srp {{ $branchSrpsError ? 'is-invalid' : '' }}" name="branch_costs[{{ $branch->id }}]" value="{{ $cost }}" />
                                             </td>
                                             <td>
                                                 <input type="number" class="form-control branch-markup compute-branch-srp {{ $branchSrpsError ? 'is-invalid' : '' }}" name="branch_markups[{{ $branch->id }}]" value="{{ $markup }}" />

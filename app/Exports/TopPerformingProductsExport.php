@@ -72,10 +72,10 @@ class TopPerformingProductsExport implements FromCollection, WithHeadings, Shoul
                         AND orders.is_back_out = 0
                         AND orders.is_return = 0
                     WHERE transactions.branch_id = ?
-                        AND transactions.is_complete = 1
+                        AND transactions.is_complete = 1 AND NOT (transactions.is_account_receivable = 1 AND transactions.is_account_receivable_redeem = 0) /* CL-062: unpaid charge not a sale */
                         AND transactions.is_void = 0
                         AND transactions.is_back_out = 0
-                        AND transactions.treg BETWEEN ? AND ?
+                        AND COALESCE(transactions.completed_at, transactions.treg) BETWEEN /* CL-065 */ ? AND ?
                     GROUP BY orders.product_id
                 ) AS orders_agg
                 LEFT JOIN {$mainDb}.products ON products.id = orders_agg.product_id

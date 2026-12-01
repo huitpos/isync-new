@@ -21,7 +21,22 @@ class ProductCountHistoryDataTable extends DataTable
     {
         return (new EloquentDataTable($query))
             ->editColumn('object_type', function (Model $data) {
-                return Str::title(str_replace('_', ' ', $data['object_type']));
+                // CL-064: plain words for the stock moves staff see most
+                $labels = [
+                    'sale_orders' => 'Sale (a returned item adds back)',
+                    'sale_orders_revert' => 'Sale voided (stock put back)',
+                    'end_of_days' => 'Z reading (end of day)',
+                    'end_of_days_undo' => 'Z reading undone (already moved per sale)',
+                    'erp_receivings' => 'Received from ERP (approved receiving)', // CL-091
+                    'erp_counts' => 'Physical count from ERP', // CL-106
+                    'erp_transfer_out' => 'Transfer out (ERP)', // CL-107
+                    'erp_transfer_in' => 'Transfer in (ERP)',
+                    'erp_adjustment' => 'Stock adjustment from ERP (return, damage, freebie...)',
+                    'erp_repack_out' => 'Repack out (ERP)',
+                    'erp_repack_in' => 'Repack in (ERP)',
+                    'purchase_deliveries' => 'Received (POS receiving)',
+                ];
+                return $labels[$data['object_type']] ?? Str::title(str_replace('_', ' ', $data['object_type']));
             })
             ->editColumn('created_at', function (Model $data) {
                 return $data->created_at ? $data->created_at->format('Y-m-d') : '';

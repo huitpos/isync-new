@@ -6,6 +6,8 @@ use Illuminate\Support\Facades\DB;
 
 trait AccountReceivableQueries
 {
+    // [CL-061] charge amounts are what the customer owes (net_sales, after discounts); they were the price before
+    // discounts (gross_sales), so a discounted charge showed more owed than the limit check (CL-060) counts.
     private function assertChargeAccountBelongsToCompany(int $companyId, int $customerId): void
     {
         $mainDb = config('database.connections.mysql.database');
@@ -27,9 +29,9 @@ trait AccountReceivableQueries
                 'transactions.charge_account_id',
                 'charge_accounts.name',
                 'charge_accounts.address',
-                DB::raw('SUM(transactions.gross_sales) AS total_sales'),
-                DB::raw('SUM(CASE WHEN transactions.is_account_receivable_redeem = TRUE THEN transactions.gross_sales ELSE 0 END) AS redeemed_sales'),
-                DB::raw('SUM(CASE WHEN transactions.is_account_receivable_redeem = FALSE THEN transactions.gross_sales ELSE 0 END) AS not_redeemed_sales'),
+                DB::raw('SUM(transactions.net_sales) AS total_sales'),
+                DB::raw('SUM(CASE WHEN transactions.is_account_receivable_redeem = TRUE THEN transactions.net_sales ELSE 0 END) AS redeemed_sales'),
+                DB::raw('SUM(CASE WHEN transactions.is_account_receivable_redeem = FALSE THEN transactions.net_sales ELSE 0 END) AS not_redeemed_sales'),
             ])
             ->groupBy(
                 'transactions.charge_account_id',
@@ -42,9 +44,9 @@ trait AccountReceivableQueries
     {
         return $this->accountReceivableBaseQuery($companyId, $branchIds, $customerId)
             ->selectRaw('
-                COALESCE(SUM(transactions.gross_sales), 0) AS total_sales,
-                COALESCE(SUM(CASE WHEN transactions.is_account_receivable_redeem = TRUE THEN transactions.gross_sales ELSE 0 END), 0) AS redeemed_sales,
-                COALESCE(SUM(CASE WHEN transactions.is_account_receivable_redeem = FALSE THEN transactions.gross_sales ELSE 0 END), 0) AS not_redeemed_sales
+                COALESCE(SUM(transactions.net_sales), 0) AS total_sales,
+                COALESCE(SUM(CASE WHEN transactions.is_account_receivable_redeem = TRUE THEN transactions.net_sales ELSE 0 END), 0) AS redeemed_sales,
+                COALESCE(SUM(CASE WHEN transactions.is_account_receivable_redeem = FALSE THEN transactions.net_sales ELSE 0 END), 0) AS not_redeemed_sales
             ')
             ->first();
     }

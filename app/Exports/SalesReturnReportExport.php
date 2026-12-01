@@ -52,11 +52,11 @@ class SalesReturnReportExport implements FromCollection, WithHeadings, WithMappi
                 AND orders.is_back_out = FALSE
                 AND orders.qty < 0  -- This is the key filter for returns
             INNER JOIN isync.products ON orders.product_id = products.id
-            WHERE transactions.is_complete = TRUE
+            WHERE transactions.is_complete = TRUE AND NOT (transactions.is_account_receivable = 1 AND transactions.is_account_receivable_redeem = 0) /* CL-062: unpaid charge not a sale */
                 AND transactions.branch_id = {$this->branchId}
                 AND transactions.is_void = FALSE
                 AND transactions.is_back_out = FALSE
-                AND transactions.treg BETWEEN '{$this->startDate}' AND '{$this->endDate}'
+                AND COALESCE(transactions.completed_at, transactions.treg) BETWEEN /* CL-065 */ '{$this->startDate}' AND '{$this->endDate}'
             GROUP BY isync.products.name, transactional_db.transactions.pos_machine_id
             ORDER BY total_amount DESC
         ";

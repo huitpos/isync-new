@@ -36,7 +36,11 @@ class ProductsDataTable extends DataTable
                 return number_format($data->srp, 2);
             })
             ->filterColumn('name', function($query, $keyword) {
-                return $query->where('name', 'like', '%' . $keyword . '%');
+                // CL-152: the search box also finds an item by its item code (85246 finds #10 Omega THHN)
+                $k = trim($keyword);
+                return $query->where(function ($q) use ($k) {
+                    $q->where('name', 'like', '%' . $k . '%')->orWhere('code', 'like', $k . '%');
+                });
             })
             ->addColumn('actions', function (Product $data) {
                 if (in_array('Settings/Products/Edit', $this->permissions)) {

@@ -47,8 +47,8 @@ class ItemSalesReportExport implements FromCollection, WithHeadings, WithMapping
             'SKU',
             'Product Name',
             'Qty Sold',
-            'Item Cost',
-            'Selling Price',
+            'Item Cost (branch)', // CL-056
+            'Selling Price (branch)', // CL-056
             'Gross Amount',
             'Discounts',
             'Net Sales',
@@ -66,38 +66,7 @@ class ItemSalesReportExport implements FromCollection, WithHeadings, WithMapping
      */
     public function collection()
     {
-        $query = "SELECT
-                    transactional_db.orders.product_id,
-                    products.name AS `product_name`,
-                    products.sku,
-                    products.cost,
-                    products.srp,
-                    departments.name AS `department`,
-                    SUM(transactional_db.orders.gross) AS gross,
-                    SUM(transactional_db.orders.qty) AS qty,
-                    SUM(transactional_db.discount_details.discount_amount) AS `discount`,
-                    SUM(transactional_db.orders.total) AS `net`
-                FROM transactional_db.transactions
-                INNER JOIN transactional_db.orders ON transactions.transaction_id = orders.transaction_id
-                    AND transactions.branch_id = orders.branch_id
-                    AND transactions.pos_machine_id = orders.pos_machine_id
-                    AND orders.is_void = FALSE
-                    AND orders.is_completed = TRUE
-                    AND orders.is_back_out = FALSE
-                    AND orders.is_return = FALSE
-                LEFT JOIN transactional_db.discount_details ON orders.order_id = discount_details.order_id
-                    AND orders.branch_id = discount_details.branch_id
-                    AND orders.pos_machine_id = discount_details.pos_machine_id
-                INNER JOIN isync.products ON orders.product_id = products.id
-                INNER JOIN isync.departments on products.department_id = departments.id
-                WHERE transactions.is_complete = TRUE
-                    AND transactions.branch_id = $this->branchId
-                    AND transactions.is_void = FALSE
-                    AND transactions.is_back_out = FALSE
-                    AND transactions.treg BETWEEN '$this->startDate' AND '$this->endDate'
-                GROUP BY orders.product_id";
-
-        $itemSales = DB::select($query);
+        $itemSales = \App\Support\ItemSales::rows((int) $this->branchId, $this->startDate, $this->endDate); // CL-056
 
         $this->totalNetSales = collect($itemSales)->sum('net');
 
@@ -188,8 +157,8 @@ class ItemSalesReportExport implements FromCollection, WithHeadings, WithMapping
                 $event->sheet->setCellValue('A7', 'Created by: ' . auth()->user()->name);
 
                 $event->sheet->setCellValue('B9', 'Qty Sold');
-                $event->sheet->setCellValue('C9', 'Item Cost');
-                $event->sheet->setCellValue('D9', 'Selling Price');
+                $event->sheet->setCellValue('C9', 'Item Cost (branch)');
+                $event->sheet->setCellValue('D9', 'Selling Price (branch)');
                 $event->sheet->setCellValue('E9', 'Gross Amount');
                 $event->sheet->setCellValue('F9', 'Discounts');
                 $event->sheet->setCellValue('G9', 'Net Sales');

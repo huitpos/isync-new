@@ -61,9 +61,9 @@ class MonthlySalesSummaryExport implements FromCollection, WithEvents, WithCusto
         // Get monthly sales data
         $monthlySalesQuery = "
             SELECT 
-                YEAR(t.treg) as year,
-                MONTH(t.treg) as month,
-                MAX(MONTHNAME(t.treg)) as month_name,
+                YEAR(COALESCE(t.completed_at, t.treg)) as year,
+                MONTH(COALESCE(t.completed_at, t.treg)) as month,
+                MAX(MONTHNAME(COALESCE(t.completed_at, t.treg))) as month_name,
                 COUNT(*) as transactions,
                 SUM(t.gross_sales) as gross_sales,
                 SUM(t.net_sales) as net_sales,
@@ -71,11 +71,11 @@ class MonthlySalesSummaryExport implements FromCollection, WithEvents, WithCusto
                 SUM(t.vatable_sales) as vat_sales,
                 SUM(t.vat_exempt_sales) as vat_exempt_sales,
                 SUM(t.vat_amount) as vat_amount,
-                SUM(CASE WHEN p.payment_type_name = 'cash' THEN p.amount ELSE 0 END) as cash_sales,
-                SUM(CASE WHEN p.payment_type_name = 'card' THEN p.amount ELSE 0 END) as card_sales,
-                SUM(CASE WHEN p.payment_type_name = 'mobile' THEN p.amount ELSE 0 END) as mobile_sales,
-                SUM(CASE WHEN p.payment_type_name = 'ar' THEN p.amount ELSE 0 END) as ar_sales,
-                SUM(CASE WHEN p.payment_type_name = 'online' THEN p.amount ELSE 0 END) as online_sales,
+                SUM(COALESCE(p.cash, 0) - LEAST(COALESCE(t.`change`, 0), COALESCE(p.cash, 0))) as cash_sales /* cash kept: handed over minus change */,
+                SUM(COALESCE(p.card, 0)) as card_sales,
+                SUM(COALESCE(p.mobile, 0)) as mobile_sales,
+                0 as ar_sales /* charges show under the way they were paid (unpaid charges are not sales, CL-062) */,
+                SUM(COALESCE(p.online, 0)) as online_sales /* bank transfer and other non-cash */,
                 SUM(t.total_unit_cost) as unit_cost,
                 SUM(t.service_charge) as service_charge,
                 SUM(t.net_sales - t.total_unit_cost) as gross_profit,
@@ -84,14 +84,26 @@ class MonthlySalesSummaryExport implements FromCollection, WithEvents, WithCusto
                     ELSE 0
                 END as gross_profit_percentage
             FROM transactional_db.transactions t
-            LEFT JOIN transactional_db.payments p ON p.transaction_id = t.id
-            WHERE t.is_complete = TRUE
+            LEFT JOIN ( /* CL-064: payments per sale, each line once, no voided lines (was joined on the wrong key and repeated
+                           the sale's totals once per payment line) */
+                SELECT branch_id, pos_machine_id, transaction_id,
+                    SUM(CASE WHEN is_account_receivable = 0 AND LOWER(TRIM(payment_type_name)) = 'cash' THEN amount ELSE 0 END) AS cash,
+                    SUM(CASE WHEN is_account_receivable = 0 AND LOWER(payment_type_name) LIKE '%card%' THEN amount ELSE 0 END) AS card,
+                    SUM(CASE WHEN is_account_receivable = 0 AND (LOWER(payment_type_name) LIKE '%gcash%' OR LOWER(payment_type_name) LIKE '%maya%') THEN amount ELSE 0 END) AS mobile,
+                    SUM(CASE WHEN is_account_receivable = 0 AND LOWER(TRIM(payment_type_name)) <> 'cash' AND LOWER(payment_type_name) NOT LIKE '%card%'
+                             AND LOWER(payment_type_name) NOT LIKE '%gcash%' AND LOWER(payment_type_name) NOT LIKE '%maya%' THEN amount ELSE 0 END) AS online
+                FROM (SELECT branch_id, pos_machine_id, transaction_id, payment_id, MAX(payment_type_name) AS payment_type_name,
+                             MAX(is_account_receivable) AS is_account_receivable, MAX(amount) AS amount
+                      FROM transactional_db.payments WHERE is_void = 0 GROUP BY branch_id, pos_machine_id, transaction_id, payment_id) d
+                GROUP BY branch_id, pos_machine_id, transaction_id
+            ) p ON p.branch_id = t.branch_id AND p.pos_machine_id = t.pos_machine_id AND p.transaction_id = t.transaction_id
+            WHERE t.is_complete = TRUE AND NOT (t.is_account_receivable = 1 AND t.is_account_receivable_redeem = 0) /* CL-062: unpaid charge not a sale */
                 AND t.branch_id = {$this->branchId}
                 AND t.is_void = FALSE
                 AND t.is_back_out = FALSE
-                AND t.treg BETWEEN '{$this->startDate} 00:00:00' AND '{$this->endDate} 23:59:59'
-            GROUP BY YEAR(t.treg), MONTH(t.treg)
-            ORDER BY YEAR(t.treg), MONTH(t.treg)
+                AND COALESCE(t.completed_at, t.treg) BETWEEN '{$this->startDate} 00:00:00' AND '{$this->endDate} 23:59:59'
+            GROUP BY YEAR(COALESCE(t.completed_at, t.treg)), MONTH(COALESCE(t.completed_at, t.treg))
+            ORDER BY YEAR(COALESCE(t.completed_at, t.treg)), MONTH(COALESCE(t.completed_at, t.treg))
         ";
         
         $summaryData = collect(DB::select($monthlySalesQuery));

@@ -47,6 +47,13 @@
                 </div>
 
                 <div class="row mb-5">
+                    <div class="col-md-4 mb-5">{{-- CL-108 --}}
+                        <label class="form-label required">Counted at (date and time the goods were counted)</label>
+                        <input type="datetime-local" name="counted_at" class="form-control @error('counted_at') is-invalid @enderror"
+                               value="{{ old('counted_at', $count?->counted_at ? \Carbon\Carbon::parse($count->counted_at)->format('Y-m-d\TH:i') : now()->format('Y-m-d\TH:i')) }}"/>
+                        <div class="form-text">Sales and deliveries after this time are kept on top of the count.</div>
+                        @error('counted_at')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                    </div>
                     <div class="col-md-12 mb-5">
                         <label class="form-label">Remarks</label>
                         <textarea name="remarks" class="form-control">{{ old('remarks', $count?->remarks ?? '') }}</textarea>

@@ -24,14 +24,17 @@
                             <th>OR No.</th>
                             <th>Cashier Name</th>
                             <th>Shift No.</th>
+                            <th>X No.</th>
                             <th>Transaction Details</th>
-                            <th class="text-end">Amount</th>
+                            <th class="text-end">Handed over</th>
+                            <th class="text-end">Change</th>
+                            <th class="text-end">Kept</th>
                         </tr>
                     </thead>
                     <tbody></tbody>
                     <tfoot>
                         <tr class="fw-bold">
-                            <td colspan="6" class="text-end">Total</td>
+                            <td colspan="9" class="text-end">Total kept</td>
                             <td class="text-end" id="payment_details_total">0.00</td>
                         </tr>
                     </tfoot>
@@ -55,8 +58,11 @@
                     { data: 'receipt_number' },
                     { data: 'cashier_name' },
                     { data: 'shift_number' },
+                    { data: 'x_number' },
                     { data: 'details', orderable: false, searchable: true },
-                    { data: 'amount', className: 'text-end' }
+                    { data: 'handed_over', className: 'text-end' },
+                    { data: 'change', className: 'text-end' },
+                    { data: 'kept', className: 'text-end' }
                 ],
                 drawCallback: function () {
                     const json = this.api().ajax.json();

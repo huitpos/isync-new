@@ -41,7 +41,10 @@ class Kernel extends HttpKernel
         'api' => [
             // \Laravel\Sanctum\Http\Middleware\EnsureFrontendRequestsAreStateful::class,
             'throttle:api',
-            \Illuminate\Routing\Middleware\SubstituteBindings::class
+            \Illuminate\Routing\Middleware\SubstituteBindings::class,
+            \App\Http\Middleware\NormalizeScientificNumbers::class, // [CL-015]
+            \App\Http\Middleware\LogApiRejections::class, // [CL-018]
+            \App\Http\Middleware\BlockErpTokensOutsideErpApi::class, // [CL-036]
         ],
     ];
 
@@ -53,6 +56,9 @@ class Kernel extends HttpKernel
      * @var array<string, class-string|string>
      */
     protected $routeMiddleware = [
+        'erp.api' => \App\Http\Middleware\ErpApiAuth::class, // [CL-036]
+        'erp.fn' => \App\Http\Middleware\ErpFunctionLock::class, // [CL-103]
+        'erp.only' => \App\Http\Middleware\ErpApiFunctionGuard::class, // [CL-155] ERP writes only for functions done in the ERP
         'auth' => \App\Http\Middleware\Authenticate::class,
         'auth.basic' => \Illuminate\Auth\Middleware\AuthenticateWithBasicAuth::class,
         'auth.session' => \Illuminate\Session\Middleware\AuthenticateSession::class,

@@ -27,6 +27,12 @@
                     @enderror
                 </div>
 
+                {{-- CL-126: an account with this role can be logged in on one machine at a time --}}
+                <div class="form-check mb-5">
+                    <input class="form-check-input" type="checkbox" name="single_login" value="1" id="single_login" {{ (old('single_login') ?? $role->single_login) ? 'checked' : '' }}>
+                    <label class="form-check-label fw-bold" for="single_login">One login at a time (the account cannot be logged in on two machines at once)</label>
+                </div>
+
                 <div class="mb-4">
                     <label class="form-label">Permissions</label>
 

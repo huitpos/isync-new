@@ -25,6 +25,21 @@ class BranchMachinesDataTable extends DataTable
                     'text' => $data->product_key,
                 ]);
             })
+            // [CL-063] app version, last product download and whether the machine's clock agrees with the server
+            ->addColumn('app_and_clock', function (PosMachine $data) {
+                $v = e($data->app_version ?? '-');
+                $sync = $data->last_product_sync_at ? 'synced ' . e((string) $data->last_product_sync_at) : 'never synced';
+                if ($data->clock_offset_seconds === null) {
+                    $clock = '<span class="text-muted">clock not checked yet</span>';
+                } elseif (abs($data->clock_offset_seconds) > 300) {
+                    $m = round(abs($data->clock_offset_seconds) / 60);
+                    $clock = '<span class="text-danger fw-bold">CLOCK ' . $m . ' min ' . ($data->clock_offset_seconds > 0 ? 'BEHIND' : 'AHEAD') . '</span> (checked ' . e((string) $data->clock_checked_at) . ')';
+                } else {
+                    $clock = '<span class="text-success">clock OK</span> (checked ' . e((string) $data->clock_checked_at) . ')';
+                }
+                return "$v<br>$sync<br>$clock";
+            })
+            ->editColumn('allow_charge', fn (PosMachine $data) => $data->type === 'cashier' ? ($data->allow_charge ? 'Yes' : 'No') : '-') // CL-090
             ->addColumn('status', function (PosMachine $data) {
                 return view('admin.datatables._status-toggle', [
                     'id' => $data->id,
@@ -33,6 +48,7 @@ class BranchMachinesDataTable extends DataTable
                     'checked' => $data->status == 'active' ? 'checked' : '',
                 ]);
             })
+            ->rawColumns(['app_and_clock', 'product_key', 'status', 'actions'])
             ->addColumn('actions', function (PosMachine $data) {
                 return view('admin.datatables._actions', [
                     'param' => ['branchId' => $data->branch_id, 'machine' => $data->id],
@@ -86,6 +102,8 @@ class BranchMachinesDataTable extends DataTable
             Column::make('valid_from'),
             Column::make('valid_to')->title('Valid Until'),
             Column::make('type')->title('Machine Type'),
+            Column::make('allow_charge')->title('Charges'),
+            Column::computed('app_and_clock')->title('App / sync / clock'),
             Column::make('created_by.name', 'createdBy.name')->title('created by'),
             Column::computed('status')
                 ->exportable(false)

@@ -54,7 +54,7 @@ class TransactionsDataTable extends DataTable
                 AND orders.branch_id = discount_details.branch_id
                 AND orders.pos_machine_id = discount_details.pos_machine_id
             INNER JOIN isync.products ON orders.product_id = products.id
-            WHERE transactions.is_complete = TRUE
+            WHERE transactions.is_complete = TRUE AND NOT (transactions.is_account_receivable = 1 AND transactions.is_account_receivable_redeem = 0) /* CL-062: unpaid charge not a sale */
                 AND transactions.branch_id = 22222
                 AND transactions.is_void = FALSE
                 AND transactions.is_back_out = FALSE

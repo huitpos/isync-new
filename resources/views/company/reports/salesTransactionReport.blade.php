@@ -108,7 +108,7 @@
                                 <th>{{ number_format($transaction->service_charge, 2) }}</th>
                                 <th>{{ $transaction->type }}</th>
                                 <th>{{ number_format($transaction->change, 2) }}</th>
-                                <th></th>
+                                <th>{{ \App\Support\SaleApprovers::forSale($transaction) }}</th>{{-- CL-054: Approver (was always blank) --}}
                                 <th>{{ $transaction->remarks }}</th>
                             </tr>
                         @endforeach

@@ -127,6 +127,20 @@
                         @if($pd->status == 'pending')
                             <div class="form-group">
                                 <input type="hidden" name="status" id="status">
+                                @if (session('unusual_cost'))
+                                    {{-- CL-031: shown only after an approval was stopped for an unusual cost --}}
+                                    <div class="form-check mb-4">
+                                        <input class="form-check-input" type="checkbox" name="confirm_unusual_cost" value="1" id="confirm_unusual_cost">
+                                        <label class="form-check-label fw-bold text-danger" for="confirm_unusual_cost">Cost increase confirmed (I checked the unit price on the supplier's invoice)</label>
+                                    </div>
+                                @endif
+                                @if (session('below_cost'))
+                                    {{-- CL-115: shown only after an approval was stopped because a branch would sell below the new cost --}}
+                                    <div class="form-check mb-4">
+                                        <input class="form-check-input" type="checkbox" name="confirm_below_cost" value="1" id="confirm_below_cost">
+                                        <label class="form-check-label fw-bold text-danger" for="confirm_below_cost">Selling below cost intended (approved by the owner)</label>
+                                    </div>
+                                @endif
                                 <button type="submit" class="btn btn-success disable-on-click" data-button-link="#status" value="approved">Approve</button>
                                 <button type="submit" class="btn btn-danger disable-on-click ms-4" data-button-link="#status" value="rejected">Reject</button>
                             </div>

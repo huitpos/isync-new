@@ -208,6 +208,8 @@ class MachineController extends Controller
             'vat' => ['required', 'numeric', 'regex:/^-?\d+(\.\d{1,4})?$/'],
         ]);
 
+        // CL-090: "Takes charges" tick box (unticked = not sent)
+        $request->merge(['allow_charge' => $request->boolean('allow_charge')]);
         if ($this->posMachineRepository->update($machineId, $request->all())) {
             return redirect()->route('admin.branches.show', ['branch' => $branchId])->with('success', 'Data has been updated successfully!');
         }

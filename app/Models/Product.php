@@ -19,7 +19,7 @@ class Product extends Model
 
     public function bundledItems(): BelongsToMany
     {
-        return $this->belongsToMany(Product::class, 'bundle_product', 'product_id', 'included_product_id')->withPivot('quantity')->as('bundled_item');
+        return $this->belongsToMany(Product::class, 'bundle_product', 'product_id', 'included_product_id')->withPivot('quantity', 'is_main')->as('bundled_item');
     }
 
     public function rawItems(): BelongsToMany
@@ -69,7 +69,7 @@ class Product extends Model
 
     public function branches()
     {
-        return $this->belongsToMany(Branch::class)->withPivot('price', 'stock', 'cost', 'markup', 'show_to_branch');
+        return $this->belongsToMany(Branch::class)->withPivot('price', 'stock', 'cost', 'markup', 'show_to_branch')->withTimestamps(); // CL-021: price/stock changes stamp branch_product.updated_at so machines download them
     }
 
     public function itemLocations()

@@ -70,6 +70,13 @@ class XReadingReportExport implements FromCollection, WithHeadings, WithMapping,
         $headers =  array_merge($headers, $paymentTypes, [
             'Service Charge',
             'Short/Over',
+            'Cash Sales', // CL-054
+            'Charge Cash', // CL-054
+            'Payouts', // CL-054
+            'Expected Cash', // CL-054
+            'Counted Cash', // CL-054
+            'Short/Over (recomputed)', // CL-054
+            'Cash Fund', // CL-054
             'Void',
         ]);
 
@@ -114,6 +121,7 @@ class XReadingReportExport implements FromCollection, WithHeadings, WithMapping,
     {
         $transactions = Transaction::where([
             'cut_off_id' => $cutoff->cut_off_id,
+            'pos_machine_id' => $cutoff->pos_machine_id, // CL-054: this machine only
             'branch_id' => $cutoff->branch_id,
         ])
         ->get();
@@ -135,26 +143,31 @@ class XReadingReportExport implements FromCollection, WithHeadings, WithMapping,
             number_format($cutoff->vat_expense ?: 0, 2) //Vat Discount
         ];
 
+        $split = \App\Support\PaymentSplit::byType($cutoff->branch_id, $cutoff->pos_machine_id, [$cutoff->cut_off_id]); // CL-055: per machine, no voids, cash net of change
         foreach($this->paymentTypes as $paymentType) {
-            $payments = Payment::where([
-                'cut_off_id' => $cutoff->cut_off_id,
-                'payment_type_id' => $paymentType->id,
-                'branch_id' => $cutoff->branch_id,
-            ])
-            ->get();
-
-            $data[] = number_format($payments->sum('amount') ?: 0, 2);
+            $data[] = number_format($split[$paymentType->id] ?? 0, 2);
         }
 
         $data =  array_merge($data, [
             number_format($cutoff->total_service_charge ?: 0, 2), //Service Charge
             number_format($cutoff->total_short_over ?: 0, 2), //Short/Over
+        ]);
+        $xc = \App\Support\XCash::breakdown($cutoff); // CL-054: same figures as the ERP API
+        $data = array_merge($data, [
+            number_format($xc['cash_sales'], 2),
+            number_format($xc['charge_cash_received'], 2),
+            number_format($xc['payouts'], 2),
+            number_format($xc['expected'], 2),
+            number_format($xc['counted'], 2),
+            number_format($xc['short_over_recomputed'], 2),
+            number_format($xc['cash_fund'], 2),
             number_format($cutoff->void_amount ?: 0, 2) // void
         ]);
 
         foreach ($this->discountTypes as $discountType) {
             $discounts = Discount::where([
                 'discount_type_id' => $discountType->id,
+                'pos_machine_id' => $cutoff->pos_machine_id, // CL-054
                 'branch_id' => $cutoff->branch_id,
             ])
             ->whereIn('transaction_id', $transactionIds)
