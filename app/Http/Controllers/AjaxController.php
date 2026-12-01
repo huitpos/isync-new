@@ -122,7 +122,10 @@ class AjaxController extends Controller
             $term = '%' . $request->term . '%'; // Add wildcard % before and after the search term
             $productsQuery->where(function ($query) use ($term) {
                 $query->where('name', 'like', $term)
-                    ->orWhere('description', 'like', $term);
+                    ->orWhere('description', 'like', $term)
+                    ->orWhere('barcode', 'like', $term)   // CL-109: find items by barcode
+                    ->orWhere('sku', 'like', $term);
+                if (ctype_digit(trim($term, '%'))) $query->orWhere('code', (int) trim($term, '%')); // CL-109: and by item code
             });
         }
 

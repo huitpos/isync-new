@@ -156,7 +156,8 @@ class ReportController extends Controller
 
         $transactions = Transaction::where('branch_id', $branchId)
             ->where('is_complete', true)
-            ->whereBetween('treg', [$startDate, $endDate])
+            ->whereRaw('NOT (is_account_receivable = 1 AND is_account_receivable_redeem = 0)') // CL-062: unpaid charge is not a sale until paid
+            ->whereRaw('COALESCE(completed_at, treg) BETWEEN ? AND ?', [$startDate, $endDate]) // CL-065: day the sale was paid
             ->get();
 
         $startDateParam = $request->input('startDate', null);
@@ -192,7 +193,8 @@ class ReportController extends Controller
         $transactions = Transaction::where('branch_id', $branchId)
             ->where('is_complete', true)
             ->where('is_void', false)
-            ->whereBetween('treg', [$startDate, $endDate])
+            ->whereRaw('NOT (is_account_receivable = 1 AND is_account_receivable_redeem = 0)') // CL-061: an unpaid charge is not a sale until paid
+            ->whereRaw('COALESCE(completed_at, treg) BETWEEN ? AND ?', [$startDate, $endDate]) // CL-058: day the sale was completed
             ->get();
 
         $startDateParam = $request->input('startDate', null);
@@ -289,9 +291,10 @@ class ReportController extends Controller
 
         $transactions = Transaction::where('branch_id', $branchId)
             ->where('is_complete', true)
-            ->where('is_account_receivable', false)
+            ->whereRaw('NOT (is_account_receivable = 1 AND is_account_receivable_redeem = 0)') // CL-062: unpaid charge is not a sale until paid
+            // CL-065: paid charges are sales too (were left out here, not on the company screen)
             ->where('is_void', false)
-            ->whereBetween('treg', [$startDate, $endDate])
+            ->whereRaw('COALESCE(completed_at, treg) BETWEEN ? AND ?', [$startDate, $endDate]) // CL-065: day the sale was paid
             ->get();
 
         $startDateParam = $request->input('startDate', null);
@@ -381,7 +384,7 @@ class ReportController extends Controller
             ->get();
 
         $endOfDays = EndOfDay::where('branch_id', $branchId)
-            ->whereBetween('treg', [$startDate, $endDate])
+            ->whereRaw('COALESCE(generated_date, treg) BETWEEN ? AND ?', [$startDate, $endDate]) // CL-038: business date
             ->get();
 
         $startDateParam = $request->input('startDate', null);
@@ -411,7 +414,7 @@ class ReportController extends Controller
             ->orderBy('id')
             ->get();
 
-        $filterDiscountTypes = $request->input('discount_types', [$discountTypes->first()->id]);
+        $filterDiscountTypes = $request->input('discount_types', $discountTypes->isNotEmpty() ? [$discountTypes->first()->id] : []); // CL-034: no crash when no discount types exist yet
 
         if ($request->isMethod('post') && !$request->input('search')) {
             $branch = Branch::find($branchId);
@@ -437,10 +440,11 @@ class ReportController extends Controller
                     $join->on('transactions.pos_machine_id', '=', 'discounts.pos_machine_id');
             })
             ->join('isync.pos_machines', 'transactions.pos_machine_id', '=', 'pos_machines.id')
-            ->whereBetween('discounts.treg', [$startDate, $endDate])
+            ->whereRaw('COALESCE(transactions.completed_at, transactions.treg) BETWEEN ? AND ?', [$startDate, $endDate]) // CL-065: day the sale was paid
             ->where('discounts.is_void', false)
             ->where('transactions.is_void', false)
             ->where('transactions.is_complete', true)
+            ->whereRaw('NOT (transactions.is_account_receivable = 1 AND transactions.is_account_receivable_redeem = 0)') // CL-062: unpaid charge is not a sale until paid
             ->whereIn('discounts.discount_type_id', $filterDiscountTypes)
             ->where('discounts.branch_id', $branchId)
             ->get();
@@ -474,37 +478,7 @@ class ReportController extends Controller
             return Excel::download(new ItemSalesReportExport($branchId, $startDate, $endDate), "$branch->name - Item Sales Report - $startDate - $endDate.xlsx");
         }
 
-        $query = "SELECT
-                    transactional_db.orders.product_id,
-                    products.name AS `product_name`,
-                    products.sku,
-                    products.cost,
-                    products.srp,
-                    departments.name AS `department`,
-                    SUM(transactional_db.orders.gross) AS gross,
-                    SUM(transactional_db.orders.qty) AS qty,
-                    SUM(transactional_db.discount_details.discount_amount) AS `discount`,
-                    SUM(transactional_db.orders.total) AS `net`
-                FROM transactional_db.transactions
-                INNER JOIN transactional_db.orders ON transactions.transaction_id = orders.transaction_id
-                    AND transactions.branch_id = orders.branch_id
-                    AND transactions.pos_machine_id = orders.pos_machine_id
-                    AND orders.is_void = FALSE
-                    AND orders.is_completed = TRUE
-                    AND orders.is_back_out = FALSE
-                LEFT JOIN transactional_db.discount_details ON orders.order_id = discount_details.order_id
-                    AND orders.branch_id = discount_details.branch_id
-                    AND orders.pos_machine_id = discount_details.pos_machine_id
-                INNER JOIN isync.products ON orders.product_id = products.id
-                INNER JOIN isync.departments on products.department_id = departments.id
-                WHERE transactions.is_complete = TRUE
-                    AND transactions.branch_id = $branchId
-                    AND transactions.is_void = FALSE
-                    AND transactions.is_back_out = FALSE
-                    AND transactions.treg BETWEEN '$startDate' AND '$endDate'
-                GROUP BY orders.product_id";
-
-        $itemSales = DB::select($query);
+        $itemSales = \App\Support\ItemSales::rows((int) $branchId, $startDate, $endDate); // CL-056: shared, corrected query
 
         // Convert the array of objects into a collection
         $itemSales = collect($itemSales);
@@ -524,7 +498,7 @@ class ReportController extends Controller
         $branch = $request->attributes->get('branch');
         $branchId = $branch->id;
 
-        $productId = $request->query('product_id', null);
+        $productId = $request->filled('product_id') ? (int) $request->query('product_id') : null; // CL-080
         $dateParam = $request->input('date_range', null);
 
         //startDate = 29 days ago

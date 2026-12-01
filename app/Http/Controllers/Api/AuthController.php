@@ -16,46 +16,11 @@ use Illuminate\Support\Facades\Config;
 
 class AuthController extends BaseController
 {
-    public function register(Request $request)
-    {
-        $validatedData = $request->validate([
-            'first_name' => 'required',
-            'last_name' => 'required',
-            'email' => 'required|email|unique:users,email',
-            'password' => 'required|min:6',
-        ]);
+    // [CL-069] open API sign-up removed.
 
-        $client = Client::create([
-            'first_name' => $validatedData['first_name'],
-            'last_name' => $validatedData['last_name'],
-            'telephone_number' => $request['telephone_number'],
-            'unit_number' => $request['unit_number'],
-            'floor_number' => $request['floor_number'],
-            'street' => $request['street'],
-            'city' => $request['city'],
-            'province' => $request['province'],
-            'zip' => $request['zip'],
-            'uuid' => Str::uuid(),
-        ]);
-
-        return User::create([
-            'name' => $validatedData['first_name'] . ' ' . $validatedData['last_name'],
-            'email' => $validatedData['email'],
-            'password' => bcrypt($validatedData['password']),
-            'client_id' => $client->id,
-        ]);
-
-        return $this->sendResponse([], 'User logout successfully.');
-    }
-
-    /**
-     * Login api
-     *
-     * @return \Illuminate\Http\Response
-     */
     public function login(Request $request)
     {
-        if (Auth::attempt(['email' => $request->email, 'password' => $request->password])) {
+        if (Auth::attempt(['email' => $request->email, 'password' => $request->password, 'is_active' => true])) { // CL-130: inactive accounts get no machine login (back office already refused them)
             $user = Auth::user();
             $success['token'] =  $user->createToken('api')->plainTextToken;
             $success['name'] =  $user->name;

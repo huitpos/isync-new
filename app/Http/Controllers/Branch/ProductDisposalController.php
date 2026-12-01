@@ -153,23 +153,40 @@ class ProductDisposalController extends Controller
      */
     public function update(Request $request, string $companySlug, string $branchSlug, string $id)
     {
-        $disposal = ProductDisposal::with([
-            'items',
-            'createdBy'
-        ])->findOrFail($id);
-
-        $disposal->status = $request->status;
-        $disposal->save();
-
+        // [CL-066] safe disposal approval: only on the disposal's own branch screen, only once while pending
+        // (approve or reject), quantities > 0 with a unit conversion, status and stock saved together.
         $company = $request->attributes->get('company');
         $branch = $request->attributes->get('branch');
-
-        if ($disposal->status == 'approved') {
-            foreach ($disposal->items as $item) {
-                $product = $item->product;
-
-                $this->productRepository->updateBranchQuantity($product, $branch, $id, 'product_disposals', $item->quantity, null, 'subtract', $item->uom_id);
-            }
+        $status = (string) $request->input('status');
+        try {
+            \DB::transaction(function () use ($id, $branch, $status) {
+                $disposal = ProductDisposal::with('items')->whereKey($id)->lockForUpdate()->firstOrFail();
+                if ((int) $disposal->branch_id !== (int) $branch->id) {
+                    throw new \RuntimeException('This disposal belongs to another branch. Open it from that branch.');
+                }
+                if ($disposal->status !== 'pending' || !in_array($status, ['approved', 'rejected'], true)) {
+                    throw new \RuntimeException('This disposal is already ' . $disposal->status . '. Nothing was changed.');
+                }
+                if ($status === 'approved') {
+                    foreach ($disposal->items as $item) {
+                        if ((float) $item->quantity <= 0) throw new \RuntimeException('Quantity for ' . $item->product->name . ' must be more than 0. Nothing was changed.');
+                        if ($this->productRepository->convertQuantity($item->product, 1, $item->uom_id) === null) {
+                            throw new \RuntimeException('No unit conversion for ' . $item->product->name . ' in the unit used. Nothing was changed.');
+                        }
+                    }
+                }
+                $disposal->status = $status;
+                $disposal->action_by = auth()->id();
+                $disposal->save();
+                if ($status === 'approved') {
+                    foreach ($disposal->items as $item) {
+                        $this->productRepository->updateBranchQuantity($item->product, $branch, $disposal->id, 'product_disposals', (float) $item->quantity, null, 'subtract', $item->uom_id);
+                    }
+                }
+            });
+        } catch (\RuntimeException $e) {
+            \Log::warning('Disposal approval refused', ['product_disposal_id' => $id, 'status' => $status, 'reason' => $e->getMessage()]);
+            return redirect()->back()->with('error', $e->getMessage());
         }
 
         return redirect()->route('branch.product-disposals.index', ['companySlug' => $company->slug, 'branchSlug' => $branch->slug])->with('success', 'Data has been updated successfully!');

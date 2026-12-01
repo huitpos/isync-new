@@ -38,8 +38,9 @@ class VatSalesReportExport implements FromCollection, WithHeadings, WithMapping,
     {
         $transactions = Transaction::where('branch_id', $this->branchId)
             ->where('is_complete', true)
-            ->where('is_account_receivable', false)
-            ->where('is_void', false)
+            ->whereRaw('NOT (is_account_receivable = 1 AND is_account_receivable_redeem = 0)') // CL-062: unpaid charge is not a sale until paid
+            ->where('is_void', false) // CL-065: paid charges included, like the screen
+            ->whereRaw('COALESCE(completed_at, treg) BETWEEN ? AND ?', [$this->startDate, $this->endDate]) // CL-065: the Excel had NO date filter (every sale ever)
             ->get();
 
         return new Collection($transactions);

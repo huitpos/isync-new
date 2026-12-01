@@ -41,6 +41,10 @@
                 </div>
 
                 <div class="row mb-5">
+                    <div class="col-md-4 mb-5">{{-- CL-108 --}}
+                        <label class="form-label">Counted at</label>
+                        <input class="form-control" readonly value="{{ $count->counted_at ?? 'not recorded (approval time is used)' }}"/>
+                    </div>
                     <div class="col-md-12 mb-5">
                         <label class="form-label">Remarks</label>
                         <textarea class="form-control" readonly>{{ $count->remarks }}</textarea>

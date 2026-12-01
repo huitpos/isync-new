@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Branch;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 
 use App\Models\ProductPhysicalCount;
@@ -196,16 +197,37 @@ class ProductPhysicalCountController extends Controller
             ])->with('error', 'This physical count can no longer be updated.');
         }
 
-        $count->status = $request->status;
-        $count->save();
-
-        if ($count->status == 'approved') {
+        // [CL-108] count-time rule (same as ERP counts): the count is the stock at the moment the goods were counted; moves
+        // that happened after that moment (sales by paid time) stay on top. All or nothing. Sets and inactive items with a
+        // quantity are refused (a set has no stock of its own; an inactive item must be reactivated first).
+        if ($request->status === 'approved') {
+            $problems = [];
             foreach ($count->items as $item) {
-                $product = $item->product;
-
-                $this->productRepository->updateBranchQuantity($product, $branch, $id, 'product_physical_counts', $item->quantity, null, 'replace', $item->uom_id);
+                $p = $item->product;
+                if (!$p || (float) $item->quantity <= 0) continue;
+                if (DB::table('bundle_product')->where('product_id', $p->id)->exists()) $problems[] = $p->name . ': a set has no stock of its own, count its pieces';
+                elseif ($p->status !== 'active') $problems[] = $p->name . ': inactive item, reactivate it first';
+                elseif ($this->productRepository->convertQuantity($p, 1, $item->uom_id) === null) $problems[] = $p->name . ': no unit conversion for the counted unit';
+            }
+            if ($problems) {
+                return redirect()->back()->with('error', 'Count not approved: ' . implode('; ', $problems) . '. Nothing was changed.');
             }
         }
+        DB::transaction(function () use ($count, $request, $branch, $id) {
+            $count->status = $request->status;
+            $count->save();
+            if ($count->status !== 'approved') return;
+            $at = \Carbon\Carbon::parse($count->counted_at ?? $count->updated_at)->format('Y-m-d H:i:s');
+            foreach ($count->items as $item) {
+                $product = $item->product;
+                if (!$product || DB::table('bundle_product')->where('product_id', $product->id)->exists() || $product->status !== 'active') continue;
+                DB::table('branch_product')->where('branch_id', $branch->id)->where('product_id', $product->id)->lockForUpdate()->first();
+                $counted = (float) $this->productRepository->convertQuantity($product, (float) $item->quantity, $item->uom_id);
+                $after = \App\Services\StockAtTime::movesAfter($branch->id, $product->id, $at);
+                $this->productRepository->updateBranchQuantity($product, $branch, $id, 'product_physical_counts', round($counted + $after, 4), null, 'replace');
+                Log::info('POS count applied', ['count_id' => $id, 'product_id' => $product->id, 'counted' => $counted, 'moves_after' => $after, 'counted_at' => $at]);
+            }
+        });
 
         return redirect()->route('branch.product-physical-counts.index', ['companySlug' => $company->slug, 'branchSlug' => $branch->slug])->with('success', 'Data has been updated successfully!');
     }
@@ -217,6 +239,7 @@ class ProductPhysicalCountController extends Controller
         $request->validate([
             'department_id' => 'required',
             'remarks' => 'nullable|string',
+            'counted_at' => $isDraft ? 'nullable|date|before_or_equal:now' : 'required|date|before_or_equal:now', // CL-108
             'pr_items' => $isDraft ? 'nullable|array' : 'required|array|min:1',
             'pr_items.*.product_id' => $isDraft ? 'nullable' : 'required',
             'pr_items.*.quantity' => 'required_with:pr_items.*.product_id',
@@ -246,6 +269,7 @@ class ProductPhysicalCountController extends Controller
 
             $physicalCount->department_id = $request->department_id;
             $physicalCount->remarks = $request->remarks;
+            $physicalCount->counted_at = $request->counted_at ?: null; // CL-108
             $physicalCount->status = $isDraft ? 'draft' : 'pending';
             $physicalCount->save();
 

@@ -40,7 +40,8 @@ class SalesTransactionReportExport implements FromCollection, WithHeadings, With
         $transactions = Transaction::where('branch_id', $this->branchId)
             ->where('is_complete', true)
             ->where('is_void', false)
-            ->whereBetween('treg', [$this->startDate, $this->endDate])
+            ->whereRaw('NOT (is_account_receivable = 1 AND is_account_receivable_redeem = 0)') // CL-061: an unpaid charge is not a sale until paid
+            ->whereRaw('COALESCE(completed_at, treg) BETWEEN ? AND ?', [$this->startDate, $this->endDate]) // CL-058: day the sale was completed
             ->get();
 
         return new Collection($transactions);
@@ -99,7 +100,7 @@ class SalesTransactionReportExport implements FromCollection, WithHeadings, With
         $paymentTypeNames = $transaction->payments->pluck('payment_type_name');
 
         return [
-            $transaction->treg,
+            $transaction->completed_at ?? $transaction->treg, // CL-058: when the sale was completed (receipt issued)
             $transaction->machine->machine_number,
             $transaction->receipt_number,
             '',
@@ -119,7 +120,7 @@ class SalesTransactionReportExport implements FromCollection, WithHeadings, With
             $transaction->service_charge ?: 0,
             $transaction->type,
             $transaction->change ?: 0,
-            ''
+            \App\Support\SaleApprovers::forSale($transaction), // CL-054: Approver (was always blank)
         ];
     }
 

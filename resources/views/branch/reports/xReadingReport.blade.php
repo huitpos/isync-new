@@ -54,6 +54,13 @@
 
                             <th>Service Charge</th>
                             <th>Short/Over</th>
+                            <th>Cash Sales</th>
+                            <th>Charge Cash</th>
+                            <th>Payouts</th>
+                            <th>Expected Cash</th>
+                            <th>Counted Cash</th>
+                            <th>Short/Over (recomputed)</th>
+                            <th>Cash Fund</th>
                             <th>Void</th>
 
                             @foreach ($discountTypes as $discountType)
@@ -68,6 +75,7 @@
                             @php
                                 $transactions = \App\Models\Transaction::where([
                                     'cut_off_id' => $cutoff->cut_off_id,
+                                    'pos_machine_id' => $cutoff->pos_machine_id, // CL-054: this machine only
                                     'branch_id' => $cutoff->branch_id,
                                 ])
                                 ->get();
@@ -88,26 +96,28 @@
                                 <th>{{ number_format($cutoff->vat_amount, 2) }}</th>
                                 <th>{{ number_format($cutoff->vat_expense, 2) }}</th>
 
-                                @foreach ($paymentTypes as $paymentType)
-                                    @php
-                                        $payments = \App\Models\Payment::where([
-                                            'cut_off_id' => $cutoff->cut_off_id,
-                                            'payment_type_id' => $paymentType->id,
-                                            'branch_id' => $cutoff->branch_id,
-                                        ])
-                                        ->get();
-                                    @endphp
-                                    <th>{{ number_format($payments->sum('amount'), 2) }}</th>
+                                @php $split = \App\Support\PaymentSplit::byType($cutoff->branch_id, $cutoff->pos_machine_id, [$cutoff->cut_off_id]); @endphp{{-- CL-055: per machine, no voids, cash net of change --}}
+
+                                @foreach ($paymentTypes as $paymentType)                                    <th>{{ number_format($split[$paymentType->id] ?? 0, 2) }}</th>
                                 @endforeach
 
                                 <th>{{ number_format($cutoff->total_service_charge, 2) }}</th>
                                 <th>{{ number_format($cutoff->total_short_over, 2) }}</th>
+                                @php $xc = \App\Support\XCash::breakdown($cutoff); @endphp{{-- CL-054 --}}
+                                <th>{{ number_format($xc['cash_sales'], 2) }}</th>
+                                <th>{{ number_format($xc['charge_cash_received'], 2) }}</th>
+                                <th>{{ number_format($xc['payouts'], 2) }}</th>
+                                <th>{{ number_format($xc['expected'], 2) }}</th>
+                                <th>{{ number_format($xc['counted'], 2) }}</th>
+                                <th>{{ number_format($xc['short_over_recomputed'], 2) }}</th>
+                                <th>{{ number_format($xc['cash_fund'], 2) }}</th>
                                 <th>{{ number_format($cutoff->void_amount, 2) }}</th>
 
                                 @foreach ($discountTypes as $discountType)
                                     @php
                                         $discounts = \App\Models\Discount::where([
                                             'discount_type_id' => $discountType->id,
+                                            'pos_machine_id' => $cutoff->pos_machine_id, // CL-054
                                             'branch_id' => $cutoff->branch_id,
                                         ])
                                         ->whereIn('transaction_id', $transactionIds)

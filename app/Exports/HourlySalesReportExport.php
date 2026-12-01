@@ -63,16 +63,16 @@ class HourlySalesReportExport implements FromCollection, WithEvents, WithCustomS
         // Get hourly sales data
         $hourlySalesQuery = "
             SELECT 
-                DATE(transactions.treg) as sale_date,
-                HOUR(transactions.treg) as sale_hour,
-                SUM(transactions.total_amount) as total_sales
+                DATE(COALESCE(transactions.completed_at, transactions.treg)) as sale_date,
+                HOUR(COALESCE(transactions.completed_at, transactions.treg)) as sale_hour,
+                SUM(transactions.gross_sales) as total_sales /* CL-062: column did not exist (Excel failed); same as the screen */
             FROM transactional_db.transactions
-            WHERE transactions.is_complete = TRUE
+            WHERE transactions.is_complete = TRUE AND NOT (transactions.is_account_receivable = 1 AND transactions.is_account_receivable_redeem = 0) /* CL-062: unpaid charge not a sale */
                 AND transactions.branch_id = {$this->branchId}
                 AND transactions.is_void = FALSE
                 AND transactions.is_back_out = FALSE
-                AND transactions.treg BETWEEN '{$this->startDate}' AND '{$this->endDate} 23:59:59'
-            GROUP BY DATE(transactions.treg), HOUR(transactions.treg)
+                AND COALESCE(transactions.completed_at, transactions.treg) BETWEEN '{$this->startDate}' AND '{$this->endDate} 23:59:59'
+            GROUP BY DATE(COALESCE(transactions.completed_at, transactions.treg)), HOUR(COALESCE(transactions.completed_at, transactions.treg))
             ORDER BY sale_date, sale_hour
         ";
 

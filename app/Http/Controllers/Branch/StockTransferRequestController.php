@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Branch;
 
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Barryvdh\DomPDF\Facade\Pdf;
 
 use App\Models\Department;
@@ -159,28 +160,27 @@ class StockTransferRequestController extends Controller
      */
     public function update(Request $request, string $companySlug, string $branchSlug, string $id)
     {
-        $str = StockTransferRequest::findOrFail($id);
-
-        $validatedData = $request->validate([
-            'status' => 'required',
-        ]);
-
-        $data = $validatedData;
-        $data['action_by'] = auth()->user()->id;
+        // [CL-066] a request is approved or rejected once, while pending; approval and the transfer order it creates
+        // are saved together (a double click used to create two transfer orders).
+        $request->validate(['status' => 'required|in:approved,rejected']);
+        $data = ['status' => $request->status, 'action_by' => auth()->user()->id];
+        DB::beginTransaction();
+        $str = StockTransferRequest::whereKey($id)->lockForUpdate()->firstOrFail();
+        if ($str->status !== 'pending') {
+            DB::rollBack();
+            return redirect()->route('branch.stock-transfer-requests.show', ['companySlug' => $companySlug, 'branchSlug' => $branchSlug, 'stock_transfer_request' => $str->id])
+                ->with('error', 'This request is already ' . $str->status . '. Nothing was changed.');
+        }
 
         if ($str->update($data)) {
             if ($request->status === 'approved') {
                 $str = StockTransferRequest::findOrFail($id);
-                $branch = $str->branch;
-
-                $poCount = StockTransferOrder::where([
-                    'source_branch_id' => $branch->id
-                ])->count();
-
-                $branchCode = strtoupper($branch->code);
-                $date = date('Ymd');
-                $counter = str_pad($poCount+1, 4, '0', STR_PAD_LEFT);
-                $stoNumber = "STO$branchCode$date$counter";
+                // [CL-066] numbered per SENDING branch and day (was counted on the requesting branch's code vs the
+                // sending branch's orders, so numbers could repeat)
+                $branch = \App\Models\Branch::findOrFail($str->source_branch_id);
+                $prefix = 'STO' . strtoupper($branch->code) . date('Ymd');
+                $last = StockTransferOrder::where('sto_number', 'like', $prefix . '%')->lockForUpdate()->max('sto_number');
+                $stoNumber = $prefix . str_pad($last ? ((int) substr($last, strlen($prefix)) + 1) : 1, 4, '0', STR_PAD_LEFT);
 
                 $poData = [
                     'source_branch_id' => $str->source_branch_id,
@@ -210,6 +210,7 @@ class StockTransferRequestController extends Controller
 
                 $transferRequestOrder->items()->createMany($stoItems);
             }
+            DB::commit();
 
             return redirect()->route('branch.stock-transfer-requests.show', [
                 'companySlug' => $companySlug,
@@ -218,6 +219,7 @@ class StockTransferRequestController extends Controller
             ])->with('success', 'Stock transfer request updated.');
         }
 
+        DB::rollBack();
         return redirect()->route('branch.stock-transfer-requests.show', [
             'companySlug' => $companySlug,
             'branchSlug' => $branchSlug,

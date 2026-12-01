@@ -83,6 +83,12 @@ class ValidateCompanySlug
             // Pass the company data to the request for later use if needed
             $request->attributes->add(['company' => $company]);
 
+            // CL-080: a branch / machine / product picked in the address or a form must be a plain number
+            // and belong to THIS company - otherwise a user could read another branch's or company's data.
+            if ($bad = self::foreignId($request, $company)) {
+                abort(404, $bad . ' not found');
+            }
+
             $branchSlug = $request->route('branchSlug');
 
             if ($branchSlug) {
@@ -103,5 +109,27 @@ class ValidateCompanySlug
         }
 
         return $next($request);
+    }
+
+    // CL-080: returns the name of the first field that is not a number or not this company's, else null
+    private static function foreignId(Request $request, Company $company): ?string
+    {
+        $checks = [
+            'branch_id' => fn ($ids) => \Illuminate\Support\Facades\DB::table('branches')->where('company_id', $company->id)->whereIn('id', $ids)->count(),
+            'machine_id' => fn ($ids) => \Illuminate\Support\Facades\DB::table('pos_machines')->join('branches', 'branches.id', '=', 'pos_machines.branch_id')
+                ->where('branches.company_id', $company->id)->whereIn('pos_machines.id', $ids)->count(),
+            'pos_machine_id' => fn ($ids) => \Illuminate\Support\Facades\DB::table('pos_machines')->join('branches', 'branches.id', '=', 'pos_machines.branch_id')
+                ->where('branches.company_id', $company->id)->whereIn('pos_machines.id', $ids)->count(),
+            'product_id' => fn ($ids) => \Illuminate\Support\Facades\DB::table('products')->where('company_id', $company->id)->whereIn('id', $ids)->count(),
+        ];
+        foreach ($checks as $field => $count) {
+            if (!$request->has($field)) continue;
+            $values = collect((array) $request->input($field))->filter(fn ($v) => $v !== null && $v !== '');
+            if ($values->isEmpty()) continue;
+            if ($values->contains(fn ($v) => !is_scalar($v) || !ctype_digit((string) $v))) return $field;
+            $ids = $values->map(fn ($v) => (int) $v)->unique()->values()->all();
+            if ($count($ids) !== count($ids)) return $field;
+        }
+        return null;
     }
 }

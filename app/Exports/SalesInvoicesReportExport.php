@@ -39,6 +39,7 @@ class SalesInvoicesReportExport implements FromCollection, WithHeadings, WithMap
     {
         $transactions = Transaction::where('branch_id', $this->branchId)
             ->where('is_complete', true)
+            ->whereRaw('NOT (is_account_receivable = 1 AND is_account_receivable_redeem = 0)') // CL-062: unpaid charge is not a sale until paid
             ->where('is_account_receivable', false)
             ->whereBetween('completed_at', [$this->startDate, $this->endDate])
             ->get();

@@ -69,9 +69,10 @@ class BirSeniorSalesReportExport implements FromCollection, WithHeadings, WithMa
      */
     public function collection()
     {
-        $discounts = Discount::where('discount_type_id', 4)
-            // ->where('branch_id', $branchId)
-            // ->whereBetween('treg', [$startDate, $endDate])
+        $discounts = Discount::whereIn('discount_type_id', \App\Support\DiscountBook::forBranch('senior', $this->branchId)) // CL-087: was fixed type 4
+            ->where('branch_id', $this->branchId)       // CL-087: the Excel had no branch, date or void filter (listed every branch, all dates)
+            ->whereBetween('treg', [$this->startDate, $this->endDate])
+            ->where('is_void', false)
             ->get();
 
         return new Collection($discounts);

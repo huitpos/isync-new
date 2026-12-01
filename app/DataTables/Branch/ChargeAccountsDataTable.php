@@ -16,9 +16,26 @@ class ChargeAccountsDataTable extends DataTable
      *
      * @param QueryBuilder $query Results from query() method.
      */
+    private ?array $balances = null;
+
+    private function balanceOf(Model $data): float
+    {
+        if ($this->balances === null) {
+            $this->balances = \App\Support\ChargeBalance::unpaid(Model::where('branch_id', $this->branch_id)->pluck('id')->all());
+        }
+        return $this->balances[$data->id] ?? 0;
+    }
+
     public function dataTable(QueryBuilder $query): EloquentDataTable
     {
         return (new EloquentDataTable($query))
+            // [CL-060] what the customer still owes and what is left of the limit; red when over
+            ->addColumn('unpaid', fn (Model $data) => number_format($this->balanceOf($data), 2))
+            ->addColumn('available', function (Model $data) {
+                $left = (float) $data->credit_limit - $this->balanceOf($data);
+                return $left < 0 ? '<span class="text-danger fw-bold">' . number_format($left, 2) . ' OVER</span>' : number_format($left, 2);
+            })
+            ->rawColumns(['available', 'name', 'actions'])
             ->addColumn('name', function (Model $data) {
                 return view('company.datatables._link', [
                     'url' => route('branch.charge-accounts.show', ['companySlug' => $this->company_slug, 'branchSlug' => $this->branch_slug, 'charge_account' => $data->id]),
@@ -26,6 +43,7 @@ class ChargeAccountsDataTable extends DataTable
                 ]);
             })
             ->addColumn('actions', function (Model $data) {
+                if (!\App\Support\ChargeBalance::isAdmin(auth()->user())) return ''; // CL-060: only Admin edits
                 return view('company.datatables._actions', [
                     'param' => ['charge_account' => $data->id, 'companySlug' => $this->company_slug, 'branchSlug' => $this->branch_slug],
                     'route' => 'branch.charge-accounts',
@@ -70,7 +88,9 @@ class ChargeAccountsDataTable extends DataTable
         return [
             Column::make('id')->visible(false),
             Column::make('name'),
-            Column::make('credit_limit'),
+            Column::make('credit_limit')->title('limit'),
+            Column::computed('unpaid'),
+            Column::computed('available'),
             Column::make('contact_number'),
             Column::make('email'),
             Column::make('created_by.name', 'createdBy.name')->title('created by'),

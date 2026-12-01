@@ -35,6 +35,13 @@
                                     </div>
                                 @endif
 
+                                @if(session('warning'))
+                                    {{-- CL-117: something done that needs a look (e.g. set pieces to review) --}}
+                                    <div class="alert alert-warning alert-dismissible">
+                                        {{ session('warning') }}
+                                    </div>
+                                @endif
+
                                 @if(session('error'))
                                     <div class="alert alert-danger alert-dismissible">
                                         {{ session('error') }}

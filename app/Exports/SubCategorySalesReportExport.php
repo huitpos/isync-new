@@ -50,14 +50,14 @@ class SubCategorySalesReportExport implements FromCollection, WithHeadings, With
                 AND orders.is_void = FALSE
                 AND orders.is_completed = TRUE
                 AND orders.is_back_out = FALSE
-                AND orders.qty > 0  -- Exclude returns
+                /* CL-082: returns now deducted, same as the category report */
             INNER JOIN isync.products ON orders.product_id = products.id
             INNER JOIN isync.subcategories ON products.subcategory_id = subcategories.id
-            WHERE transactions.is_complete = TRUE
+            WHERE transactions.is_complete = TRUE AND NOT (transactions.is_account_receivable = 1 AND transactions.is_account_receivable_redeem = 0) /* CL-062: unpaid charge not a sale */
                 AND transactions.branch_id = {$this->branchId}
                 AND transactions.is_void = FALSE
                 AND transactions.is_back_out = FALSE
-                AND transactions.treg BETWEEN '{$this->startDate}' AND '{$this->endDate}'
+                AND COALESCE(transactions.completed_at, transactions.treg) BETWEEN /* CL-065 */ '{$this->startDate}' AND '{$this->endDate}'
             GROUP BY isync.subcategories.name
             ORDER BY regular_sales DESC
         ";

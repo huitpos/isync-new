@@ -36,36 +36,102 @@
 </form>
 
     <div id="dashboard-widgets" class="row g-1 g-xl-5 mb-1 mb-xl-5">
-        <div class="col-3">
-            @include('partials/widgets/small_card', [
-                'valueId' => 'range-transaction-count',
-                'text' => '...',
-                'subText' => 'Transaction Count',
-            ])
+        {{-- CL-129: same layout as the company dashboard: Today, then the month --}}
+        <div class="card mb-3">
+            <div class="border-0 p-1">
+                <h3 class="card-title align-items-start flex-column">
+                    <span class="card-label fw-bold text-gray-800">Today Sales</span>
+                </h3>
+            </div>
+            <div class="card-body p-1">
+                <div class="row g-1 g-xl-5">
+                    <div class="col-3">
+                        @include('partials/widgets/small_card', [
+                            'valueId' => 'today-transaction-count',
+                            'text' => '...',
+                            'subText' => 'Transaction Count',
+                            'class' => 'border-primary border-2',
+                            'style' => 'box-shadow: 5px 5px 5px rgba(var(--bs-primary-rgb), var(--bs-border-opacity)) !important;'
+                        ])
+                    </div>
+                    <div class="col-3">
+                        @include('partials/widgets/small_card', [
+                            'valueId' => 'today-net-amount',
+                            'text' => '...',
+                            'subText' => 'Net Sales',
+                            'class' => 'border-success border-2',
+                            'style' => 'box-shadow: 5px 5px 5px rgba(var(--bs-success-rgb), var(--bs-border-opacity)) !important;'
+                        ])
+                    </div>
+                    <div class="col-3">
+                        @include('partials/widgets/small_card', [
+                            'valueId' => 'today-cost-amount',
+                            'text' => '...',
+                            'subText' => 'Cost',
+                            'class' => 'border-info border-2',
+                            'style' => 'box-shadow: 5px 5px 5px rgba(var(--bs-info-rgb), var(--bs-border-opacity)) !important;'
+                        ])
+                    </div>
+                    <div class="col-3">
+                        @include('partials/widgets/small_card', [
+                            'valueId' => 'today-profit',
+                            'text' => '...',
+                            'subText' => 'Profit',
+                            'class' => 'border-warning border-2',
+                            'style' => 'box-shadow: 5px 5px 5px rgba(var(--bs-warning-rgb), var(--bs-border-opacity)) !important;'
+                        ])
+                    </div>
+                </div>
+            </div>
         </div>
 
-        <div class="col-3">
-            @include('partials/widgets/small_card', [
-                'valueId' => 'range-gross-amount',
-                'text' => '...',
-                'subText' => 'Gross sales',
-            ])
-        </div>
-
-        <div class="col-3">
-            @include('partials/widgets/small_card', [
-                'valueId' => 'range-net-amount',
-                'text' => '...',
-                'subText' => 'Net Sales',
-            ])
-        </div>
-
-        <div class="col-3">
-            @include('partials/widgets/small_card', [
-                'valueId' => 'range-profit',
-                'text' => '...',
-                'subText' => 'Profit',
-            ])
+        {{-- CL-129: same layout as the company dashboard: Today, then the month --}}
+        <div class="card mb-3">
+            <div class="border-0 p-1">
+                <h3 class="card-title align-items-start flex-column">
+                    <span class="card-label fw-bold text-gray-800" id="range-sales-title">{{ $selectedRangeParam === 'This Month' ? now()->format('F') : $selectedRangeParam }} Sales</span>
+                </h3>
+            </div>
+            <div class="card-body p-1">
+                <div class="row g-1 g-xl-5">
+                    <div class="col-3">
+                        @include('partials/widgets/small_card', [
+                            'valueId' => 'range-transaction-count',
+                            'text' => '...',
+                            'subText' => 'Transaction Count',
+                            'class' => 'border-primary border-2',
+                            'style' => 'box-shadow: 5px 5px 5px rgba(var(--bs-primary-rgb), var(--bs-border-opacity)) !important;'
+                        ])
+                    </div>
+                    <div class="col-3">
+                        @include('partials/widgets/small_card', [
+                            'valueId' => 'range-net-amount',
+                            'text' => '...',
+                            'subText' => 'Net Sales',
+                            'class' => 'border-success border-2',
+                            'style' => 'box-shadow: 5px 5px 5px rgba(var(--bs-success-rgb), var(--bs-border-opacity)) !important;'
+                        ])
+                    </div>
+                    <div class="col-3">
+                        @include('partials/widgets/small_card', [
+                            'valueId' => 'range-cost-amount',
+                            'text' => '...',
+                            'subText' => 'Cost',
+                            'class' => 'border-info border-2',
+                            'style' => 'box-shadow: 5px 5px 5px rgba(var(--bs-info-rgb), var(--bs-border-opacity)) !important;'
+                        ])
+                    </div>
+                    <div class="col-3">
+                        @include('partials/widgets/small_card', [
+                            'valueId' => 'range-profit',
+                            'text' => '...',
+                            'subText' => 'Profit',
+                            'class' => 'border-warning border-2',
+                            'style' => 'box-shadow: 5px 5px 5px rgba(var(--bs-warning-rgb), var(--bs-border-opacity)) !important;'
+                        ])
+                    </div>
+                </div>
+            </div>
         </div>
 
         <div class="col-12 border ">
@@ -97,11 +163,9 @@
         let dashboardPayload = null;
         let dashboardRequest = null;
 
-        const summaryIds = [
-            'range-transaction-count',
-            'range-gross-amount',
-            'range-net-amount',
-            'range-profit'
+        const summaryIds = [ // CL-129
+            'today-transaction-count', 'today-net-amount', 'today-cost-amount', 'today-profit',
+            'range-transaction-count', 'range-net-amount', 'range-cost-amount', 'range-profit'
         ];
 
         google.charts.load('current', {
@@ -237,10 +301,16 @@
                 cache: false,
                 data: params,
                 success: function (response) {
+                    // CL-129: Today and the month, each Transactions / Net Sales / Cost / Profit
+                    setText('today-transaction-count', response.today.transactionCount);
+                    setText('today-net-amount', response.today.netAmount);
+                    setText('today-cost-amount', response.today.costAmount);
+                    setText('today-profit', response.today.profit);
                     setText('range-transaction-count', response.range.transactionCount);
-                    setText('range-gross-amount', response.range.grossAmount);
                     setText('range-net-amount', response.range.netAmount);
+                    setText('range-cost-amount', response.range.costAmount);
                     setText('range-profit', response.range.profit);
+                    $('#range-sales-title').text((response.rangeTitle || response.selectedRange || 'This Month') + ' Sales');
 
                     dashboardPayload = response;
                     renderCharts();

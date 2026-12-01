@@ -36,8 +36,8 @@
                         <tr class="fw-semibold fs-6 text-muted">
                             <th></th>
                             <th>Qty Sold</th>
-                            <th>Item Cost</th>
-                            <th>Selling Price</th>
+                            <th>Item Cost (branch)</th>
+                            <th>Selling Price (branch)</th>
                             <th>Gross Amount</th>
                             <th>Discounts</th>
                             <th>Net Sales</th>
@@ -68,8 +68,8 @@
                             <th>SKU</th>
                             <th>Product Name</th>
                             <th>Qty Sold</th>
-                            <th>Item Cost</th>
-                            <th>Selling Price</th>
+                            <th>Item Cost (branch)</th>
+                            <th>Selling Price (branch)</th>
                             <th>Gross Amount</th>
                             <th>Discounts</th>
                             <th>Net Sales</th>

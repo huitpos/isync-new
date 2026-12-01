@@ -33,10 +33,44 @@ Route::middleware('auth:sanctum')->get('/user', function (Request $request) {
     return $request->user();
 });
 
-Route::post('/register', [AuthController::class, 'register']);
+// [CL-069] open API sign-up removed: anyone could create a login and then call the machine APIs.
 Route::post('/login', [AuthController::class, 'login']);
 
 Route::get('/pos-app-version', [MachineController::class, 'posAppVersion']);
+
+// [CL-036] ERP API door: only an ERP key (company-bound) gets in; machine logins cannot use it.
+// [CL-052] neutral address /api/erp/v1 for every client's ERP (the old /api/huit/v1 alias was removed).
+foreach (['erp/v1'] as $erpPrefix) {
+    Route::prefix($erpPrefix)->group(function () {
+        Route::middleware(['erp.api:read', 'throttle:erp'])->group(function () { // CL-044: own limit
+            Route::get('/ping', [\App\Http\Controllers\Api\Erp\ErpController::class, 'ping']);
+            Route::get('/z-readings', [\App\Http\Controllers\Api\Erp\ErpZReadingController::class, 'index']); // CL-037
+            Route::get('/x-readings', [\App\Http\Controllers\Api\Erp\ErpXReadingController::class, 'index']); // CL-050
+            Route::get('/charges', [\App\Http\Controllers\Api\Erp\ErpChargeController::class, 'index']); // CL-076 charge log
+            Route::get('/sales-invoices', [\App\Http\Controllers\Api\Erp\ErpSalesInvoiceController::class, 'index']); // CL-078 SI log
+            Route::get('/products', [\App\Http\Controllers\Api\Erp\ErpProductController::class, 'index']); // CL-093 product list
+            Route::get('/stock', [\App\Http\Controllers\Api\Erp\ErpProductController::class, 'stock']); // CL-114 stock list
+            Route::get('/catalog', [\App\Http\Controllers\Api\Erp\ErpNewProductController::class, 'catalog']); // CL-099
+            Route::get('/stock-movements', [\App\Http\Controllers\Api\Erp\ErpMovementController::class, 'movements']); // CL-133 stock history
+            Route::get('/machines', [\App\Http\Controllers\Api\Erp\ErpMovementController::class, 'machines']); // CL-133 machine status
+        });
+        Route::middleware(['erp.api:read', 'throttle:erp'])->get('/receivings', [\App\Http\Controllers\Api\Erp\ErpReceivingController::class, 'index']); // CL-091
+        Route::middleware(['erp.api:write', 'erp.only:receiving', 'throttle:erp'])->post('/receivings', [\App\Http\Controllers\Api\Erp\ErpReceivingController::class, 'store']); // CL-091 (key with write)
+        Route::middleware(['erp.api:read', 'throttle:erp'])->get('/prices', [\App\Http\Controllers\Api\Erp\ErpPriceController::class, 'index']); // CL-094
+        Route::middleware(['erp.api:write', 'erp.only:prices', 'throttle:erp'])->post('/prices', [\App\Http\Controllers\Api\Erp\ErpPriceController::class, 'store']); // CL-094 price-only
+        Route::middleware(['erp.api:write', 'erp.only:prices', 'throttle:erp'])->post('/base-costs', [\App\Http\Controllers\Api\Erp\ErpBaseCostController::class, 'store']); // CL-097 base-cost load
+        Route::middleware(['erp.api:write', 'erp.only:items', 'throttle:erp'])->post('/products', [\App\Http\Controllers\Api\Erp\ErpNewProductController::class, 'store']); // CL-099 new item
+        Route::middleware(['erp.api:write', 'erp.only:items', 'throttle:erp'])->post('/products/{code}/activate', [\App\Http\Controllers\Api\Erp\ErpNewProductController::class, 'activate'])->whereNumber('code'); // CL-104
+        Route::middleware(['erp.api:read', 'throttle:erp'])->get('/counts', [\App\Http\Controllers\Api\Erp\ErpCountController::class, 'index']); // CL-106
+        Route::middleware(['erp.api:write', 'erp.only:counts', 'throttle:erp'])->post('/counts', [\App\Http\Controllers\Api\Erp\ErpCountController::class, 'store']); // CL-106 counts
+        Route::middleware(['erp.api:read', 'throttle:erp'])->get('/transfers', [\App\Http\Controllers\Api\Erp\ErpStockController::class, 'transfers']); // CL-107
+        Route::middleware(['erp.api:read', 'throttle:erp'])->get('/stock-adjustments', [\App\Http\Controllers\Api\Erp\ErpStockController::class, 'adjustments']); // CL-107
+        Route::middleware(['erp.api:write', 'erp.only:transfers', 'throttle:erp'])->post('/transfers/dispatch', [\App\Http\Controllers\Api\Erp\ErpStockController::class, 'transferDispatch']); // CL-107
+        Route::middleware(['erp.api:write', 'erp.only:transfers', 'throttle:erp'])->post('/transfers/receive', [\App\Http\Controllers\Api\Erp\ErpStockController::class, 'transferReceive']); // CL-107
+        Route::middleware(['erp.api:write', 'erp.only:adjustments', 'throttle:erp'])->post('/stock-adjustments', [\App\Http\Controllers\Api\Erp\ErpStockController::class, 'adjust']); // CL-107
+        Route::middleware(['erp.api:write', 'erp.only:adjustments', 'throttle:erp'])->post('/repacks', [\App\Http\Controllers\Api\Erp\ErpStockController::class, 'repack']); // CL-107
+    });
+}
 
 Route::middleware('auth:sanctum')->group(function () {
     // Route::apiResource('users', UsersController::class);
@@ -58,6 +92,11 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::apiResource('companies', CompaniesController::class);
         Route::apiResource('branches', BranchesController::class);
         Route::apiResource('machines', MachineController::class);
+        Route::post('/product-sync-status', [MachineController::class, 'productSyncStatus']); // CL-022
+        Route::get('/server-time', [MachineController::class, 'serverTime']); // CL-063
+        Route::post('/session/start', [\App\Http\Controllers\Api\MachineSessionController::class, 'start']); // CL-126
+        Route::post('/session/ping', [\App\Http\Controllers\Api\MachineSessionController::class, 'ping']);   // CL-126
+        Route::post('/session/end', [\App\Http\Controllers\Api\MachineSessionController::class, 'end']);     // CL-126
 
         Route::get('/cash-denominations', [MiscController::class, 'cashDenominations']);
         Route::get('/departments/{branchId}', [MiscController::class, 'departments']);
@@ -67,6 +106,8 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/payment-types/{branchId}', [MiscController::class, 'paymentTypes']);
         Route::get('/discount-types/{branchId}', [MiscController::class, 'discountTypes']);
         Route::get('/charge-accounts/{branchId}', [MiscController::class, 'chargeAccounts']);
+        Route::get('/charge-accounts/{branchId}/{accountId}/balance', [MiscController::class, 'chargeAccountBalance']); // CL-060
+        Route::get('/charge-counter', [MiscController::class, 'chargeCounter']); // CL-073
         Route::get('/branch-products/{branchId}', [MiscController::class, 'products']);
         Route::get('/branch-products-paginated/{branchId}', [MiscController::class, 'productsPaginated']);
         Route::get('/price-change-reasons/{branchId}', [MiscController::class, 'priceChangeReasons']);
@@ -141,7 +182,8 @@ Route::middleware('auth:sanctum')->group(function () {
 
         Route::post('/end-of-day-departments', [MiscController::class, 'saveEndOfDayDepartments']);
 
-        Route::post('/update-branch-transactions', [MiscController::class, 'bulkSaveTransactions']);
+        // [CL-069] /update-branch-transactions removed: it let any API login change ANY column of ANY sale
+        // (amounts, void flags...). The cashier app does not use it.
 
         Route::get('/cash-funds', [MiscController::class, 'getCashFunds']);
         Route::post('/cash-funds', [MiscController::class, 'saveCashFunds']);

@@ -122,6 +122,8 @@ class UserController extends Controller
 
         $postData = $request->all();
         $postData['name'] = $postData['first_name'] . ' ' . $postData['last_name'];
+        // CL-127: an unticked box is not sent by the browser, so "Active" could never be switched off here
+        $postData['is_active'] = $request->boolean('is_active');
 
         if (empty($postData['password'])) {
             unset($postData['password']);

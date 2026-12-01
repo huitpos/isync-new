@@ -12,7 +12,9 @@ class TrustProxies extends Middleware
      *
      * @var array<int, string>|string|null
      */
-    protected $proxies;
+    // CL-044: trust only the server's own internal proxies (Caddy -> nginx), so request->ip() is the real caller.
+    // The front proxy (Caddy) replaces any X-Forwarded-For a caller sends, so the address cannot be faked.
+    protected $proxies = ['127.0.0.1', '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16'];
 
     /**
      * The headers that should be used to detect proxies.

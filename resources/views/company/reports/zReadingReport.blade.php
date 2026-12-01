@@ -61,6 +61,8 @@
                             <td>Vat Discount</td>
                             <td>Vat Amount</td>
                             <td>Service Charge</td>
+                            <td>Short/Over</td>
+                            <td>Cash Fund</td>
 
                             @foreach ($paymentTypes as $paymentType)
                                 <td>{{ $paymentType->name }}</td>
@@ -82,7 +84,8 @@
                             @php
                                 $cutOffs = App\Models\CutOff::where('branch_id', $branchId)
                                     ->where([
-                                        'end_of_day_id' => $data->end_of_day_id
+                                        'end_of_day_id' => $data->end_of_day_id,
+                                        'pos_machine_id' => $data->pos_machine_id, // CL-038: this machine's X readings only
                                     ])
                                     ->get();
 
@@ -90,7 +93,7 @@
                             @endphp
                             <tr>
                                 <td>{{ $data->machine->machine_number }}</td>
-                                <td>{{ $data->treg }}</td>
+                                <td>{{ $data->generated_date ?? $data->treg }}</td> {{-- CL-038: business date (when the Z was made), not when the server saved it --}}
                                 <td>{{ $data->reading_number }}</td>
                                 <td>{{ $data->beginning_or }}</td>
                                 <td>{{ $data->ending_or }}</td>
@@ -102,19 +105,12 @@
                                 <td>{{ number_format($data->vat_exempt_sales, 2) }}</td>
                                 <td>{{ number_format($data->vat_amount, 2) }}</td>
                                 <td>{{ number_format($data->total_service_charge, 2) }}</td>
+                                <td>{{ number_format((float) ($data->total_short_over ?? 0), 2) }}</td>{{-- CL-054 --}}
+                                <td>{{ number_format((float) ($data->total_cash_fund ?? 0), 2) }}</td>
 
-                                @foreach ($paymentTypes as $paymentType)
-                                    @php
-                                        $payments = App\Models\Payment::where([
-                                            'payment_type_id' => $paymentType->id,
-                                            'branch_id' => $branchId,
-                                            'is_void' => false
-                                        ])
-                                        ->whereIn('cut_off_id', $cutOffIds)
-                                        ->get();
-                                    @endphp
+                                @php $split = \App\Support\PaymentSplit::byType($branchId, $data->pos_machine_id, $cutOffIds); @endphp{{-- CL-055: per machine, no voids, cash net of change --}}
 
-                                    <td>{{ number_format($payments->sum('amount'), 2) }}</td>
+                                @foreach ($paymentTypes as $paymentType)                                    <td>{{ number_format($split[$paymentType->id] ?? 0, 2) }}</td>
                                 @endforeach
 
                                 <td>{{ number_format($data->void_amount, 2) }}</td>
@@ -124,6 +120,7 @@
                                         $discounts = App\Models\Discount::where([
                                             'discount_type_id' => $discountType->id,
                                             'branch_id' => $branchId,
+                                            'pos_machine_id' => $data->pos_machine_id, // CL-038
                                             'is_void' => false
                                         ])
                                         ->whereIn('cut_off_id', $cutOffIds)

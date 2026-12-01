@@ -78,6 +78,7 @@ class RoleController extends Controller
         $role = new Role();
         $role->name = $request->name;
         $role->company_id = $company->id;
+        $role->single_login = $request->boolean('single_login'); // CL-126
 
         if ($role->save()) {
             if ($request->permission) {
@@ -147,7 +148,7 @@ class RoleController extends Controller
 
         $role->name = $request->name;
 
-        if ($role->update(['name' => $request->name])) {
+        if ($role->update(['name' => $request->name, 'single_login' => $request->boolean('single_login')])) { // CL-126
             $role->syncPermissions([]);
 
             // dd($request->permission);

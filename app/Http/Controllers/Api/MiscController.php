@@ -10,6 +10,7 @@ use Illuminate\Validation\Rule;
 use App\Models\CashDenomination;
 use App\Models\Company;
 use App\Models\Branch;
+use Illuminate\Support\Facades\Log;
 use App\Models\Transaction;
 use App\Models\Order;
 use App\Models\Payment;
@@ -129,13 +130,56 @@ class MiscController extends BaseController
         return $this->sendResponse($discountTypes, 'Discount Types retrieved successfully.');
     }
 
-    public function chargeAccounts($branchId)
+    public function chargeAccounts(Request $request, $branchId)
     {
         $branch = Branch::with('company')->find($branchId);
+        if (!$branch) return $this->sendError('Branch not found', [], 404);
+
+        // [CL-090] a machine set "no charges" gets no charge accounts, so it cannot make a charge (another cashier
+        // in the branch takes charges; one charge counter per branch keeps the Charge No. series unique)
+        $device = $request->filled('device_id') ? \App\Models\PosDevice::with('machine')->find($request->input('device_id')) : null;
+        if ($device && $device->machine && !$device->machine->allow_charge) {
+            return $this->sendResponse([], 'This machine does not take charges.');
+        }
 
         $chargeAccounts = $branch->chargeAccounts;
 
+        // [CL-060] each account comes with what it still owes, so the machine can refuse a charge over the limit.
+        // An inactive account is sent with limit 0: the machine then refuses every charge on it.
+        $balances = \App\Support\ChargeBalance::unpaid($chargeAccounts->pluck('id')->all());
+        $at = now()->format('Y-m-d H:i:s');
+        $chargeAccounts->each(function ($a) use ($balances, $at) {
+            if ($a->status !== 'active') $a->credit_limit = 0;
+            $a->balance = $balances[$a->id] ?? 0;
+            $a->balance_at = $at;
+        });
+
         return $this->sendResponse($chargeAccounts, 'Charge Accounts retrieved successfully.');
+    }
+
+    // [CL-073] the highest charge number already used in the machine's branch, so a reinstalled or new machine
+    // continues the branch's series and never starts again at 0001
+    public function chargeCounter(Request $request)
+    {
+        $device = \App\Models\PosDevice::with('machine')->find($request->input('device_id'));
+        if (!$device || !$device->machine) return $this->sendError('Machine not found', [], 404);
+        if (!$device->machine->allow_charge) return $this->sendError('This machine does not take charges.', [], 403); // CL-090
+        $max = (int) DB::connection('transactional_db')->table('transactions')->where('branch_id', $device->machine->branch_id)->max('charge_number');
+        return $this->sendResponse(['branch_id' => $device->machine->branch_id, 'last_charge_number' => $max], 'Charge counter');
+    }
+
+    // [CL-060] live: one account's limit and what it still owes, asked by the machine at charge time
+    public function chargeAccountBalance(Request $request, $branchId, $accountId)
+    {
+        $a = \App\Models\ChargeAccount::where('id', $accountId)->where('branch_id', $branchId)->first();
+        if (!$a) return $this->sendError('Charge account not found', [], 404);
+        return $this->sendResponse([
+            'id' => $a->id,
+            'credit_limit' => $a->status === 'active' ? (float) $a->credit_limit : 0,
+            'status' => $a->status,
+            'balance' => \App\Support\ChargeBalance::unpaid([$a->id])[$a->id],
+            'balance_at' => now()->format('Y-m-d H:i:s'),
+        ], 'Charge account balance');
     }
 
     public function priceChangeReasons(Request $request, $branchId)
@@ -143,8 +187,9 @@ class MiscController extends BaseController
         $branch = Branch::with([
             'company',
             'company.products' => function ($query) {
-                $query->whereHas('itemType', function ($subQuery) {
-                    $subQuery->where('show_in_cashier', true);
+                $query->where(function ($w) { // CL-110: hidden set pieces go to the cashier too (shown under their set, not sold alone)
+                    $w->whereHas('itemType', fn ($t) => $t->where('show_in_cashier', true))
+                      ->orWhereExists(fn ($b) => $b->select(DB::raw(1))->from('bundle_product')->whereColumn('bundle_product.included_product_id', 'products.id'));
                 })->with('bundledItems', 'rawItems');
             },
         ])->find($branchId);
@@ -159,8 +204,9 @@ class MiscController extends BaseController
         $branch = Branch::with([
             'company',
             'company.products' => function ($query) use ($request, $branchId) {
-                $query->whereHas('itemType', function ($subQuery) {
-                    $subQuery->where('show_in_cashier', true);
+                $query->where(function ($w) { // CL-110: hidden set pieces go to the cashier too (shown under their set, not sold alone)
+                    $w->whereHas('itemType', fn ($t) => $t->where('show_in_cashier', true))
+                      ->orWhereExists(fn ($b) => $b->select(DB::raw(1))->from('bundle_product')->whereColumn('bundle_product.included_product_id', 'products.id'));
                 })
                 ->leftJoin('branch_product', function ($join) use ($branchId) {
                     $join->on('branch_product.product_id', '=', 'products.id')
@@ -189,7 +235,9 @@ class MiscController extends BaseController
                 ->when($request->from_date, function ($q) use ($request) {
                     $q->where(function ($query) use ($request) {
                         $query->where('products.updated_at', '>=', $request->from_date)
-                              ->orWhere('products.created_at', '>=', $request->from_date);
+                              ->orWhere('products.created_at', '>=', $request->from_date)
+                              // CL-021: a branch price change lives in branch_product, not products
+                              ->orWhere('branch_product.updated_at', '>=', $request->from_date);
                     });
                 });
             },
@@ -210,8 +258,9 @@ class MiscController extends BaseController
         }
 
         $productsQuery = $branch->company->products()
-            ->whereHas('itemType', function ($subQuery) {
-                $subQuery->where('show_in_cashier', true);
+            ->where(function ($w) { // CL-110: hidden set pieces go to the cashier too (shown under their set, not sold alone)
+                $w->whereHas('itemType', fn ($t) => $t->where('show_in_cashier', true))
+                  ->orWhereExists(fn ($b) => $b->select(DB::raw(1))->from('bundle_product')->whereColumn('bundle_product.included_product_id', 'products.id'));
             })
             ->leftJoin('branch_product', function ($join) use ($branchId) {
                     $join->on('branch_product.product_id', '=', 'products.id')
@@ -239,8 +288,10 @@ class MiscController extends BaseController
             ->where('uom_id', '>', 0)
             ->when($request->from_date, function ($q) use ($request) {
                 $q->where(function ($query) use ($request) {
-                    $query->where('updated_at', '>=', $request->from_date)
-                        ->orWhere('created_at', '>=', $request->from_date);
+                    // CL-119: was ambiguous (both tables have these columns) and failed; same filter as the main download
+                    $query->where('products.updated_at', '>=', $request->from_date)
+                        ->orWhere('products.created_at', '>=', $request->from_date)
+                        ->orWhere('branch_product.updated_at', '>=', $request->from_date);
                 });
             });
 
@@ -357,6 +408,15 @@ class MiscController extends BaseController
             'remarks' => $request->remarks,
         ];
 
+        // [CL-016] the app leaves some yes/no and counter fields empty (e.g. is_account_receivable_redeem);
+        // the table requires them, so an empty value made the whole order fail. Empty means 0 here.
+        foreach (['is_account_receivable', 'is_account_receivable_redeem', 'is_back_out', 'is_complete', 'is_cut_off',
+                  'is_return', 'is_sent_to_server', 'is_void', 'is_resume_printed', 'void_counter'] as $flag) {
+            if (array_key_exists($flag, $postData) && $postData[$flag] === null) {
+                $postData[$flag] = 0;
+            }
+        }
+
         //check if existing. update if yes
         $transaction = TakeOrderTransaction::where([
             'transaction_id' => $request->transaction_id,
@@ -366,6 +426,14 @@ class MiscController extends BaseController
 
         $message = 'Transaction created successfully.';
         if ($transaction) {
+            // [CL-029] a late re-send from the order station must not undo the cashier's completion
+            // (that would put the order back on the cashier's list).
+            if ($transaction->is_complete && !$request->boolean('is_complete')) {
+                Log::info('Take order re-send ignored: already completed', [
+                    'transaction_id' => $request->transaction_id, 'pos_machine_id' => $request->pos_machine_id,
+                ]);
+                return $this->sendResponse($transaction, 'Transaction already completed; not changed.');
+            }
             $message = 'Transaction updated successfully.';
             $transaction->update($postData);
 
@@ -508,6 +576,8 @@ class MiscController extends BaseController
                     'is_account_receivable_redeem' => $tx['is_account_receivable_redeem'] ?? null,
                     'account_receivable_redeem_at' => $tx['account_receivable_redeem_at'] ?? null,
                     'remarks' => $tx['remarks'] ?? null,
+                    // [CL-073] branch charge series number (set by the cashier machine when a charge is made)
+                    'charge_number' => !empty($tx['charge_number']) ? (int) $tx['charge_number'] : null,
                 ];
 
                 $transaction = Transaction::where([
@@ -516,7 +586,16 @@ class MiscController extends BaseController
                     'branch_id' => $tx['branch_id'],
                 ])->first();
 
+                // [CL-118] the cashier sends no backout time: keep the first one known, else the time it reached the server
+                // (sales sync every minute). Stock-at-time (counts) uses it to date a backed-out sale.
+                if (!empty($postData['is_back_out']) && empty($postData['backout_at'])) {
+                    $postData['backout_at'] = $transaction->backout_at ?? now();
+                }
+
                 if ($transaction) {
+                    if ($postData['charge_number'] === null || !empty($transaction->charge_number)) {
+                        unset($postData['charge_number']); // a charge keeps the number it was first given
+                    }
                     if (empty($transaction->receipt_number) && !empty($tx['receipt_number'])) {
                         $postData['receipt_number'] = $tx['receipt_number'];
                     } else {
@@ -1456,6 +1535,23 @@ class MiscController extends BaseController
             $data = [];
         }
 
+        // [CL-030] alert (log only, never refuse - the Z is already printed): a machine sending a
+        // second Z for a date that already has one. The ERP can read these warnings later.
+        foreach ($data as $z) {
+            if (empty($z['generated_date']) || empty($z['pos_machine_id']) || empty($z['end_of_day_id'])) continue;
+            $others = DB::connection('transactional_db')->table('end_of_days')
+                ->where('pos_machine_id', $z['pos_machine_id'])
+                ->whereDate('generated_date', substr($z['generated_date'], 0, 10))
+                ->where('end_of_day_id', '!=', $z['end_of_day_id'])
+                ->pluck('end_of_day_id');
+            if ($others->isNotEmpty()) {
+                Log::warning('Second Z reading for the same day', [
+                    'pos_machine_id' => $z['pos_machine_id'], 'date' => substr($z['generated_date'], 0, 10),
+                    'end_of_day_id' => $z['end_of_day_id'], 'other_z' => $others->all(),
+                ]);
+            }
+        }
+
         $failedRequests = [];
         $rules = [
             'end_of_day_id' => 'required|numeric|min:1',
@@ -1485,6 +1581,9 @@ class MiscController extends BaseController
             'total_short_over' => ['required', 'numeric'],
         ];
 
+        // [CL-006] stock lives in the main database: open a transaction there too, so a Z that
+        // fails part-way leaves no half-applied stock change behind.
+        DB::beginTransaction();
         DB::connection('transactional_db')->beginTransaction();
         try {
             foreach ($data as $idx => $endOfDay) {
@@ -1550,38 +1649,59 @@ class MiscController extends BaseController
                     'branch_id' => $endOfDay['branch_id'],
                 ];
 
-                // Atomic insert: unique index makes concurrent duplicates return 0
-                $inserted = EndOfDay::insertOrIgnore([
-                    array_merge($postData, [
-                        'created_at' => $now,
-                        'updated_at' => $now,
-                    ]),
-                ]);
+                // [CL-046] two required columns are not in the checks above: fill them openly (and log),
+                // never let the database turn a missing value into 0 behind our back.
+                if (empty($postData['company_id'])) {
+                    $postData['company_id'] = Branch::where('id', $endOfDay['branch_id'])->value('company_id');
+                    Log::warning('Z without company_id: taken from its branch', $lookupKey + ['company_id' => $postData['company_id']]);
+                    if (empty($postData['company_id'])) {
+                        throw new \RuntimeException('Z refused: branch ' . $endOfDay['branch_id'] . ' not found, company unknown');
+                    }
+                }
+                if (!isset($postData['admin_id']) || $postData['admin_id'] === '') {
+                    $postData['admin_id'] = 0; // no approver on a Z (the app sends 0)
+                }
 
-                if ($inserted) {
-                    if (isset($endOfDay['products'])) {
-                        $branch = Branch::findOrFail($endOfDay['branch_id']);
-
-                        foreach ($endOfDay['products'] as $reqProduct) {
-                            $product = Product::find($reqProduct['productId']);
-
-                            if ($product) {
-                                $this->productRepository->updateBranchQuantity($product, $branch, $reqProduct['endOfDayId'], 'end_of_days', $reqProduct['qty'], null, 'subtract', $product->uom_id);
-
-                                foreach ($product->bundledItems as $bundledItem) {
-                                    $this->productRepository->updateBranchQuantity($bundledItem, $branch, $reqProduct['endOfDayId'], 'end_of_days', $reqProduct['qty'] * $bundledItem->bundled_item->quantity, null, 'subtract', $bundledItem->uom_id);
-                                }
-
-                                foreach ($product->rawItems as $rawItem) {
-                                    $this->productRepository->updateBranchQuantity($rawItem, $branch, $reqProduct['endOfDayId'], 'end_of_days', $reqProduct['qty'] * $rawItem->bundled_item->quantity, null, 'subtract', $rawItem->uom_id);
-                                }
-                            }
+                // [CL-046] plain insert (was "insert or ignore", which also swallowed real errors and stored
+                // missing values as 0). Only a true duplicate (unique key 1062: the same Z sent twice at once)
+                // counts as "already received" and is updated instead; any other error refuses the Z, so the
+                // machine sends it again and the error is logged.
+                $inserted = false;
+                if (!EndOfDay::where($lookupKey)->exists()) {
+                    try {
+                        EndOfDay::insert([array_merge($postData, ['created_at' => $now, 'updated_at' => $now])]);
+                        $inserted = true;
+                    } catch (\Illuminate\Database\QueryException $qe) {
+                        if ((int) ($qe->errorInfo[1] ?? 0) !== 1062) {
+                            throw $qe;
                         }
                     }
-                } else {
+                }
+
+                if (!$inserted) {
                     EndOfDay::where($lookupKey)->update(array_merge($postData, [
                         'updated_at' => $now,
                     ]));
+                }
+
+                // [CL-006] deduct whenever the Z carries its items, also when the header was stored
+                // earlier without them (app retry). The per-terminal count log makes it happen once.
+                // [CL-059] with real-time stock on, sales already moved stock one by one: a Z made after the switch
+                // must not deduct again. A Z made before it (even if it uploads later) still deducts as before.
+                // The switch is set when every machine has done its Z, so no Z mixes the two.
+                $saleStockFrom = \App\Services\SaleStock::switchFor((int) $endOfDay['branch_id']);
+                $zMade = (string) ($endOfDay['generated_date'] ?? $endOfDay['treg'] ?? '');
+                if ($saleStockFrom && $zMade !== '' && $zMade >= $saleStockFrom) {
+                    Log::info('Z stock not deducted: real-time stock already moved these sales', $lookupKey + ['z_made' => $zMade]);
+                } elseif (!empty($endOfDay['products'])) {
+                    // hold this Z's row so two uploads of the same Z cannot deduct at the same time
+                    EndOfDay::where($lookupKey)->lockForUpdate()->first();
+                    $this->deductEndOfDayStock(
+                        $endOfDay['branch_id'],
+                        $endOfDay['pos_machine_id'],
+                        $endOfDay['end_of_day_id'],
+                        $endOfDay['products']
+                    );
                 }
 
                 // Clean up take order data for this branch
@@ -1593,8 +1713,10 @@ class MiscController extends BaseController
             }
 
             DB::connection('transactional_db')->commit();
-        } catch (\Exception $e) {
+            DB::commit();
+        } catch (\Throwable $e) {
             DB::connection('transactional_db')->rollBack();
+            DB::rollBack();
             return $this->sendError('Database Error', $e->getMessage(), 500);
         }
 
@@ -1609,6 +1731,67 @@ class MiscController extends BaseController
         return $this->sendResponse([
             'failed_requests' => array_values($failedRequests)
         ], 'End of Days processed successfully.');
+    }
+
+    /**
+     * [CL-006/CL-007/CL-008] Take a Z's items off branch stock, once per terminal and Z.
+     * Items sold directly, bundle contents and linked raw items (e.g. kilo -> sack) are added up
+     * per product first, so a product that appears more than once in a Z is deducted in full.
+     * $lines: [['productId' => .., 'qty' => ..], ...] or [['product_id' => .., 'qty' => ..], ...]
+     */
+    private function deductEndOfDayStock($branchId, $posMachineId, $endOfDayId, array $lines): void
+    {
+        // [CL-059b] real-time stock: a Z made after the switch never deducts, whichever upload path brings its
+        // items (the Z itself or its item list arriving on its own). Checked here so no path can miss it.
+        $saleStockFrom = \App\Services\SaleStock::switchFor((int) $branchId);
+        if ($saleStockFrom) {
+            $zMade = (string) EndOfDay::where(['end_of_day_id' => $endOfDayId, 'pos_machine_id' => $posMachineId, 'branch_id' => $branchId])->value('generated_date');
+            if ($zMade !== '' && $zMade >= $saleStockFrom) {
+                Log::info('Z items not deducted: real-time stock already moved these sales', ['branch_id' => $branchId, 'pos_machine_id' => $posMachineId, 'end_of_day_id' => $endOfDayId, 'z_made' => $zMade]);
+                return;
+            }
+        }
+        $branch = Branch::findOrFail($branchId);
+        $totals = [];
+        $add = function (Product $p, float $qty) use (&$totals) {
+            $totals[$p->id] ??= ['product' => $p, 'qty' => 0.0];
+            $totals[$p->id]['qty'] += $qty;
+        };
+
+        foreach ($lines as $line) {
+            $productId = $line['productId'] ?? $line['product_id'] ?? null;
+            $qty = (float) ($line['qty'] ?? 0);
+            $product = $productId ? Product::find($productId) : null;
+            if (!$product || $qty == 0) {
+                continue;
+            }
+            $add($product, $qty);
+
+            foreach ($product->bundledItems as $bundledItem) {
+                $add($bundledItem, $qty * (float) $bundledItem->bundled_item->quantity);
+            }
+
+            foreach ($product->rawItems as $rawItem) {
+                // the link is read through "raw_item" (it was read as "bundled_item", which does not
+                // exist on raw items and made the whole Z fail)
+                $linkQty = $qty * (float) $rawItem->raw_item->quantity;
+                $converted = $this->productRepository->convertQuantity($rawItem, $linkQty, $rawItem->raw_item->uom_id ?? $rawItem->uom_id);
+                if ($converted === null) {
+                    Log::warning('Z raw item not deducted: no unit conversion', [
+                        'branch_id' => $branchId, 'pos_machine_id' => $posMachineId, 'end_of_day_id' => $endOfDayId,
+                        'product_id' => $product->id, 'raw_product_id' => $rawItem->id,
+                    ]);
+                    continue;
+                }
+                $add($rawItem, $converted);
+            }
+        }
+
+        foreach ($totals as $t) {
+            $this->productRepository->updateBranchQuantity(
+                $t['product'], $branch, $endOfDayId, 'end_of_days', $t['qty'], null, 'subtract', $t['product']->uom_id, $posMachineId
+            );
+        }
     }
 
     public function getEndOfDays(Request $request)
@@ -2135,9 +2318,9 @@ class MiscController extends BaseController
             'shift_number' => $request->shift_number,
             'treg' => $request->treg,
             'vat_expense' => $request->vat_expense,
-            'is_zero_rated' => $request->is_zero_rated,
+            'is_zero_rated' => $request->is_zero_rated ?? 0, // CL-035
             'company_id' => $request->company_id,
-            'is_completed' => $request->is_completed,
+            'is_completed' => $request->is_completed ?? 0, // CL-035: app sends null; column does not accept null
             'completed_at' => $request->completed_at,
         ];
 
@@ -2376,7 +2559,7 @@ class MiscController extends BaseController
             'transaction_id' => 'required',
             'payment_id' => 'required',
             'name' => 'required',
-            'value' => 'required',
+            'value' => 'present', // CL-125: an optional detail left blank (e.g. a manual discount's reference) was refused forever and the machine kept resending it
             'is_cut_off' => 'required',
             'cut_off_id' => 'required',
             'is_void' => 'required',
@@ -2402,7 +2585,7 @@ class MiscController extends BaseController
                     'transaction_id' => $paymentInfo['transaction_id'] ?? null,
                     'payment_id' => $paymentInfo['payment_id'] ?? null,
                     'name' => $paymentInfo['name'] ?? null,
-                    'value' => $paymentInfo['value'] ?? null,
+                    'value' => $paymentInfo['value'] ?? '',
                     'is_cut_off' => $paymentInfo['is_cut_off'] ?? null,
                     'cut_off_id' => $paymentInfo['cut_off_id'] ?? null,
                     'is_void' => $paymentInfo['is_void'] ?? null,
@@ -2499,7 +2682,7 @@ class MiscController extends BaseController
             'transaction_id' => 'required',
             'discount_id' => 'required',
             'name' => 'required',
-            'value' => 'required',
+            'value' => 'present', // CL-125: an optional detail left blank (e.g. a manual discount's reference) was refused forever and the machine kept resending it
             'is_cut_off' => 'required',
             'cut_off_id' => 'required',
             'is_void' => 'required',
@@ -2518,7 +2701,7 @@ class MiscController extends BaseController
             'transaction_id' => $request->transaction_id,
             'discount_id' => $request->discount_id,
             'name' => $request->name,
-            'value' => $request->value,
+            'value' => $request->value ?? '',
             'is_cut_off' => $request->is_cut_off,
             'cut_off_id' => $request->cut_off_id,
             'is_void' => $request->is_void,
@@ -2573,7 +2756,7 @@ class MiscController extends BaseController
             'transaction_id' => 'required',
             'discount_id' => 'required',
             'name' => 'required',
-            'value' => 'required',
+            'value' => 'present', // CL-125: an optional detail left blank (e.g. a manual discount's reference) was refused forever and the machine kept resending it
             'is_cut_off' => 'required',
             'cut_off_id' => 'required',
             'is_void' => 'required',
@@ -2600,7 +2783,7 @@ class MiscController extends BaseController
                     'transaction_id' => $discountInfo['transaction_id'] ?? null,
                     'discount_id' => $discountInfo['discount_id'] ?? null,
                     'name' => $discountInfo['name'] ?? null,
-                    'value' => $discountInfo['value'] ?? null,
+                    'value' => $discountInfo['value'] ?? '',
                     'is_cut_off' => $discountInfo['is_cut_off'] ?? null,
                     'cut_off_id' => $discountInfo['cut_off_id'] ?? null,
                     'is_void' => $discountInfo['is_void'] ?? null,
@@ -3182,7 +3365,7 @@ class MiscController extends BaseController
             'transaction_count' => 'required',
             'amount' => 'required',
             'is_sent_to_server' => 'required',
-            'treg' => 'required',
+            'treg' => 'nullable', // [CL-040] the cashier app sends no date for Z payment/discount totals
         ];
 
         $toInsert = [];
@@ -3191,6 +3374,16 @@ class MiscController extends BaseController
         DB::beginTransaction();
         try {
             foreach ($data as $idx => $discount) {
+                // [CL-040] the Z leaves this date empty, so every line was dropped (answered OK, saved nothing).
+                // Use the date of the Z it belongs to (or now), as CL-019 does for department totals.
+                if (is_array($discount) && empty($discount['treg'])) {
+                    $zDate = EndOfDay::where([
+                        'end_of_day_id' => $discount['end_of_day_id'] ?? null,
+                        'pos_machine_id' => $discount['pos_machine_id'] ?? null,
+                        'branch_id' => $discount['branch_id'] ?? null,
+                    ])->value('generated_date');
+                    $discount['treg'] = $zDate ?: now()->format('Y-m-d H:i:s');
+                }
                 $validator = validator($discount, $rules);
                 if ($validator->fails()) {
                     $failedRequests[$idx] = $discount;
@@ -3289,7 +3482,7 @@ class MiscController extends BaseController
             'transaction_count' => 'required',
             'amount' => 'required',
             'is_sent_to_server' => 'required',
-            'treg' => 'required',
+            'treg' => 'nullable', // [CL-040] the cashier app sends no date for Z payment/discount totals
         ];
 
         $toInsert = [];
@@ -3298,6 +3491,16 @@ class MiscController extends BaseController
         DB::beginTransaction();
         try {
             foreach ($data as $idx => $payment) {
+                // [CL-040] the Z leaves this date empty, so every line was dropped (answered OK, saved nothing).
+                // Use the date of the Z it belongs to (or now), as CL-019 does for department totals.
+                if (is_array($payment) && empty($payment['treg'])) {
+                    $zDate = EndOfDay::where([
+                        'end_of_day_id' => $payment['end_of_day_id'] ?? null,
+                        'pos_machine_id' => $payment['pos_machine_id'] ?? null,
+                        'branch_id' => $payment['branch_id'] ?? null,
+                    ])->value('generated_date');
+                    $payment['treg'] = $zDate ?: now()->format('Y-m-d H:i:s');
+                }
                 $validator = validator($payment, $rules);
                 if ($validator->fails()) {
                     $failedRequests[$idx] = $payment;
@@ -3373,11 +3576,22 @@ class MiscController extends BaseController
             'transaction_count' => 'required',
             'amount' => 'required',
             'is_sent_to_server' => 'required',
-            'treg' => 'required',
+            'treg' => 'nullable', // [CL-019] the app sends no date for department totals
         ]);
 
         if ($validator->fails()) {
             return $this->sendError('Validation Error', $validator->errors(), 422);
+        }
+
+        // [CL-019] the cashier app leaves the date of department totals empty, so every Z's
+        // sales-by-department was refused. Use the date of the Z it belongs to (or now).
+        if (empty($request->treg)) {
+            $zDate = EndOfDay::where([
+                'end_of_day_id' => $request->end_of_day_id,
+                'pos_machine_id' => $request->pos_machine_id,
+                'branch_id' => $request->branch_id,
+            ])->value('generated_date');
+            $request->merge(['treg' => $zDate ?: now()->format('Y-m-d H:i:s')]);
         }
 
         $postData = [
@@ -3410,49 +3624,7 @@ class MiscController extends BaseController
         return $this->sendResponse(EndOfDayDepartment::create($postData), $message);
     }
 
-    public function bulkSaveTransactions(Request $request)
-    {
-        $validator = validator($request->all(), [
-            'conditions.branch_id' => 'required',
-            'conditions.pos_machine_id' => 'required',
-            'conditions.transaction_id' => 'required|array',
-            'data' => 'required|array',
-        ]);
-
-        if ($validator->fails()) {
-            return $this->sendError('Validation Error', $validator->errors(), 422);
-        }
-
-        $postData = $request->all();
-
-        // Extract the data and conditions
-        $data = $postData['data'];
-        $conditions = $postData['conditions'];
-
-        // Build the query dynamically
-        $query = Transaction::query();
-
-        foreach ($conditions as $key => $value) {
-            if (is_array($value)) {
-                $query->whereIn($key, $value);
-            } else {
-                $query->where($key, $value);
-            }
-        }
-
-        try {
-            // Perform the bulk update and check if it was successful
-            $affectedRows = $query->update($data);
-
-            if ($affectedRows > 0) {
-                return response()->json(['message' => 'Records updated successfully!', 'affectedRows' => $affectedRows]);
-            } else {
-                return response()->json(['message' => 'No records were updated or fields did not exist.', 'affectedRows' => $affectedRows], 400);
-            }
-        } catch (\Exception $e) {
-            return response()->json(['message' => 'An error occurred while updating the records.', 'error' => $e->getMessage()], 500);
-        }
-    }
+    // [CL-069] bulkSaveTransactions removed (any API login could change any column of any sale).
 
     public function saveCashFunds(Request $request) 
     {
@@ -4759,6 +4931,33 @@ class MiscController extends BaseController
         } catch (\Exception $e) {
             DB::rollBack();
             return $this->sendError('Database Error', $e->getMessage(), 500);
+        }
+
+        // [CL-006] items that arrive on their own still reach stock: when their Z header is already
+        // on the server, deduct them (once per terminal and Z; a Z already deducted is skipped).
+        try {
+            $groups = [];
+            foreach ($data as $idx => $line) {
+                if (isset($failedRequests[$idx])) {
+                    continue;
+                }
+                $groups[$line['branch_id'] . '|' . $line['pos_machine_id'] . '|' . $line['end_of_day_id']][] = $line;
+            }
+            foreach ($groups as $lines) {
+                $first = $lines[0];
+                $hasHeader = EndOfDay::where([
+                    'end_of_day_id' => $first['end_of_day_id'],
+                    'pos_machine_id' => $first['pos_machine_id'],
+                    'branch_id' => $first['branch_id'],
+                ])->exists();
+                if ($hasHeader) {
+                    DB::transaction(function () use ($first, $lines) {
+                        $this->deductEndOfDayStock($first['branch_id'], $first['pos_machine_id'], $first['end_of_day_id'], $lines);
+                    });
+                }
+            }
+        } catch (\Throwable $e) {
+            return $this->sendError('Stock Error', $e->getMessage(), 500);
         }
 
         $log = new ApiRequestLog();

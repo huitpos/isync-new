@@ -76,7 +76,7 @@
 
                 <div class="mb-4">
                     <label class="form-label">SRP</label>
-                    <input value="{{ old('name') ?? number_format($pivotData->price ?? $product->srp, 2) }}" name="price" type="text" class="form-control @error('price') is-invalid @enderror" placeholder="SRP" required/>
+                    <input value="{{ old('name') ?? number_format($pivotData->price ?? $product->srp, 2) }}" name="price" type="text" readonly class="form-control @error('price') is-invalid @enderror" placeholder="SRP" required/>
 
                     @error('price')
                         <div class="invalid-feedback"> {{ $message }}</div>
@@ -85,7 +85,7 @@
 
                 <div class="mb-4">
                     <label class="form-label">Cost</label>
-                    <input value="{{ old('cost') ?? number_format($pivotData->cost ?? $product->cost, 2) }}" name="cost" type="text" class="form-control @error('cost') is-invalid @enderror" placeholder="Cost" required/>
+                    <input value="{{ old('cost') ?? number_format($pivotData->cost ?? $product->cost, 2) }}" name="cost" type="text" readonly class="form-control @error('cost') is-invalid @enderror" placeholder="Cost" required/>
 
                     @error('cost')
                         <div class="invalid-feedback"> {{ $message }}</div>
@@ -94,14 +94,15 @@
 
                 <div class="mb-4">
                     <label class="form-label">Markup</label>
-                    <input value="{{ old('markup') ?? number_format($pivotData->markup ?? $product->markup, 2) }}" name="markup" type="text" class="form-control @error('markup') is-invalid @enderror" placeholder="Markup" required/>
+                    <input value="{{ old('markup') ?? number_format($pivotData->markup ?? $product->markup, 2) }}" name="markup" type="text" readonly class="form-control @error('markup') is-invalid @enderror" placeholder="Markup" required/>
 
                     @error('markup')
                         <div class="invalid-feedback"> {{ $message }}</div>
                     @enderror
                 </div>
 
-                <button type="submit" class="btn btn-primary mt-5 disable-on-click">Submit</button>
+                {{-- CL-031: prices and costs are set by head office (receiving changes cost; HO / the ERP change prices) --}}
+                <div class="alert alert-info mt-5">Prices and costs are set by head office. To suggest a different price for this branch, please contact head office.</div>
                 <a href="{{ url()->previous() }}" class="btn btn-label-secondary waves-effect">Cancel</a>
 
             </form>
